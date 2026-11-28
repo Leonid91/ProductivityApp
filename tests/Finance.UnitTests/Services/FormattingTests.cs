@@ -18,6 +18,26 @@ public class FormattingTests
     }
 
     [Theory]
+    [InlineData(1234.5, "CAD", false, "$1,234.50")]
+    [InlineData(1234.5, "EUR", false, "€1,234.50")]
+    [InlineData(1234.5, "CHF", false, "Fr. 1,234.50")]
+    [InlineData(1234.5, "SEK", false, "kr 1,234.50")]
+    [InlineData(1234.5, "PEN", false, "S/ 1,234.50")]
+    [InlineData(1234.5, "JPY", false, "¥1,234.50")]
+    [InlineData(1234.5, "BGN", false, "лв. 1,234.50")]
+    [InlineData(1234.5, "BHD", false, "BHD 1,234.50")]
+    [InlineData(1234.5, "AMD", false, "AMD 1,234.50")]
+    [InlineData(1234.5, "XYZ", false, "XYZ 1,234.50")]
+    [InlineData(-45.2, "GBP", false, "−£45.20")]
+    [InlineData(2140.55, "USD", true, "+$2,140.55")]
+    public void Money_AmountAndCurrency_WritesItAsTheInterfaceDoes(double value, string currency, bool sign, string written)
+    {
+        var result = Formatting.Money((decimal)value, currency, sign);
+
+        Assert.Equal(written, result);
+    }
+
+    [Theory]
     [InlineData("DD month YYYY", "03 October 2025")]
     [InlineData("MM/DD/YYYY", "10/03/2025")]
     public void FormatDate_ChosenDateFormat_WritesTheDateThatWay(string format, string written)

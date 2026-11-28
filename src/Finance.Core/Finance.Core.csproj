@@ -36,6 +36,8 @@
     <EmbeddedResource Include="Assets\Fonts\*.ttf" LogicalName="Fonts.%(Filename)%(Extension)" />
     <!-- The list of Settings > Information the first time, before the person changes it (supported-banks.json of the data folder). -->
     <EmbeddedResource Include="Assets\supported-banks.json" LogicalName="supported-banks.json" />
+    <!-- Each currency's symbol, the same table the interface writes amounts with. -->
+    <EmbeddedResource Include="..\..\ui\src\currencySymbols.json" LogicalName="currencySymbols.json" />
   </ItemGroup>
 
   <ItemGroup>

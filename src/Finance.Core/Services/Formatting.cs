@@ -42,17 +42,36 @@ public static class Formatting
         return $"From {DayMonth(from)}, {from.Year} to {DayMonth(to)}, {to.Year}";
     }
 
+    /// <summary>
+    /// Each currency's symbol, the table the interface writes amounts with (ui/src/currencySymbols.json): $, €, kr,
+    /// Fr. for CHF...; the code when the currency has no symbol.
+    /// </summary>
+    private static readonly Dictionary<string, string> Symbols = ReadSymbols();
+
+    private static Dictionary<string, string> ReadSymbols()
+    {
+        using var stream = typeof(Formatting).Assembly.GetManifestResourceStream("currencySymbols.json")
+            ?? throw new InvalidOperationException("The table of currency symbols is missing from the engine.");
+        return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(stream) ?? [];
+    }
+
+    /// <summary>
+    /// The symbol a report writes a currency with: the interface's, unless the report's font (Inter: Latin, Greek,
+    /// Cyrillic and the currency signs) cannot draw it, then the code.
+    /// </summary>
+    public static string CurrencySymbol(string currency) =>
+        Symbols.TryGetValue(currency, out var s) && s.All(c => c < '԰' || c is >= ' ' and <= '⃏') ? s : currency;
+
+    /// <summary>
+    /// An amount as the interface writes it: −$45.20, +$2,140.55 (with sign), Fr. 1,234.50 (a symbol ending with a letter,
+    /// a dot or a slash is kept apart by a no-break space), two decimals.
+    /// </summary>
     public static string Money(decimal value, string currency, bool sign = false)
     {
         var abs = Math.Abs(value).ToString("#,##0.00", CultureInfo.InvariantCulture);
         var prefix = value < 0 ? "−" : sign && value > 0 ? "+" : "";
-        return currency switch
-        {
-            "CAD" or "USD" or "AUD" or "NZD" => $"{prefix}${abs}",
-            "EUR" => $"{prefix}€{abs}",
-            "GBP" => $"{prefix}£{abs}",
-            _ => $"{prefix}{abs} {currency}",
-        };
+        var symbol = CurrencySymbol(currency);
+        return char.IsLetter(symbol[^1]) || symbol[^1] is '.' or '/' ? $"{prefix}{symbol} {abs}" : $"{prefix}{symbol}{abs}";
     }
 
     public static DateOnly MonthEnd(int year, int month) => new(year, month, DateTime.DaysInMonth(year, month));

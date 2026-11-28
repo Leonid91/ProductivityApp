@@ -1714,3 +1714,25 @@ real app with `tools/e2e/perf.mjs`.
 - The real app on a copy of real data (one bank, CAD): Analytics in CAD, then EUR picked from the menu: the salary
   blocks under the bank's Income chart both times, in euros the second time. 0 compiler warnings. End-to-end not run
   (one line of the page changed; its samples have several banks).
+
+## November 28th, 2026 - Every currency with its symbol - Commit 63
+
+### Fixed
+- Amounts in Swiss francs read "CHF 952.07" while other currencies read with a symbol ($, €, £, kr...): the
+  browser's currency data has no symbol for 39 currencies and wrote their code. They now read with the symbol of the
+  currency's own country: Fr. for the Swiss franc (Swiss formatting itself only has the code; Fr. is the franc of Swiss
+  price tags), лв. BGN, S/ PEN, Ksh KES, DT TND, ден. MKD... Currencies whose symbol is in a right-to-left script
+  (AED, SAR, QAR...) or that have none keep their code. Every other currency reads exactly as before (checked for each
+  of the 162 currencies against the browser's own writing, normal, whole and compact).
+- The PDF reports wrote only CAD, USD, AUD, NZD, EUR and GBP with a symbol and every other currency as "1,234.50 JPY":
+  they now write amounts as the pages do, from the same table (ui/src/currencySymbols.json, embedded in the engine).
+  The four symbols the report's font cannot draw (AFN, AMD, BDT, KHR) stay as the code there.
+
+### Checked
+- The real app on a copy of real data, CHF picked from the menu: Fr. on Analytics (totals, pies, lists, salary).
+  Unit 5342/5342 (new: amounts of the PDF in ten currencies), report tests 150/150, page 60/60 (new: amounts of the
+  page in eleven cases). 0 compiler warnings. End-to-end not run.
+- Exchange rates (asked at the same time, no change): Refresh all downloads all three central banks again; on this
+  Saturday their newest rates are those of Friday November 27 (European Central Bank, Bank of Canada) and of Friday
+  November 20 for the US Federal Reserve, whose weekly release of Monday November 23 stops there (checked on each
+  bank's own file).

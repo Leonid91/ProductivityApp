@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { amountsHidden, MASK, useAmountsHidden } from './mask'
+import { currencyAmount, currencySymbol } from './currency'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
@@ -41,31 +42,10 @@ export const formatExample = (format: string) => {
   return Number.isNaN(d.getTime()) ? format.replace('month', 'Month') : formatDate(iso(d.getFullYear(), d.getMonth() + 1, d.getDate()), format)
 }
 
-const moneyFormats = new Map<string, Intl.NumberFormat>()
-
-function numberFormat(currency: string, compact: boolean, whole = false): Intl.NumberFormat {
-  const key = currency + (compact ? ':c' : '') + (whole ? ':w' : '')
-  let f = moneyFormats.get(key)
-  if (!f) {
-    try {
-      f = new Intl.NumberFormat('en-CA', {
-        style: 'currency',
-        currency,
-        currencyDisplay: 'narrowSymbol',
-        ...(compact ? { notation: 'compact', maximumFractionDigits: 1 } : whole ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-      })
-    } catch {
-      f = new Intl.NumberFormat('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    }
-    moneyFormats.set(key, f)
-  }
-  return f
-}
-
 /** −$45.20, +$2,140.55 (with sign) or $45.20. Uses a true minus sign. Hidden amounts (the eye of the menu) read as dots. */
 export function money(value: number, currency: string, opts: { sign?: boolean; compact?: boolean; whole?: boolean } = {}): string {
   if (amountsHidden()) return MASK
-  const abs = numberFormat(currency, opts.compact ?? false, opts.whole ?? false).format(Math.abs(value))
+  const abs = currencyAmount(value, currency, opts)
   if (value < 0 && abs.replace(/[^1-9]/g, '') !== '') return '−' + abs
   if (opts.sign && value > 0) return '+' + abs
   return abs
@@ -82,9 +62,8 @@ export function useMoney(): typeof money {
  * beside Canadian dollars), so the two never read alike.
  */
 export function moneyBeside(value: number, currency: string, other: string, opts: { sign?: boolean } = {}): string {
-  const sign = (c: string) => numberFormat(c, false, true).format(0).replace(/[\d\s.,]/g, '')
   const text = money(value, currency, opts)
-  return currency !== other && sign(currency) === sign(other) ? `${text} ${currency}` : text
+  return currency !== other && currencySymbol(currency) === currencySymbol(other) ? `${text} ${currency}` : text
 }
 
 /** A share with two decimals (0.29%, 88.50%): a small share never reads as 0%. */
