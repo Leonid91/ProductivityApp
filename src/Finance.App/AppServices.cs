@@ -59,6 +59,11 @@ internal sealed class AppServices : IDisposable
         ["pieShowAllBrands"] = "false",
         // The hours worked in a week (the net salary per hour, Analytics).
         ["hoursPerWeek"] = "40",
+        // The gross salary (Analytics, under the net salary): an amount ("" for none), its currency ("" for the display
+        // currency) and what it is for (hour, day, twoWeeks, month or year).
+        ["grossSalary"] = "",
+        ["grossSalaryCurrency"] = "",
+        ["grossSalaryPer"] = "year",
         // The two currencies of the calendar's exchange rates ("CAD>EUR": what one CAD is worth in EUR; "CAD<EUR": one EUR in CAD).
         ["calendarRates"] = "",
         // Charts by first-level category, nested categories counted in theirs ("true"), or by every category ("false").
@@ -147,6 +152,10 @@ internal sealed class AppServices : IDisposable
 
     public string Setting(string key) => Db.GetSetting(key) ?? DefaultSettings.GetValueOrDefault(key) ?? "";
 
+    /// <summary>The gross salary entered in Settings > General > Analytics (null when none was entered).</summary>
+    public GrossSalary? Gross() => GrossSalary.Read(Setting("grossSalary"),
+        Setting("grossSalaryCurrency") is { Length: > 0 } c ? c : Setting("currency"), Setting("grossSalaryPer"));
+
     /// <summary>
     /// Makes the latest months as the window shows them first (kept by the report service): done while the window and
     /// its browser start, so the first periods show as soon as the page asks for them.
@@ -158,7 +167,7 @@ internal sealed class AppServices : IDisposable
             foreach (var m in Summaries.Index(null).Months.Take(3))
             {
                 var from = new DateOnly(m.Year, m.Month, 1);
-                Summaries.Report(from, from.AddMonths(1).AddDays(-1), Granularity.Month, Setting("currency"), Rates, Holidays);
+                Summaries.Report(from, from.AddMonths(1).AddDays(-1), Granularity.Month, Setting("currency"), Rates, Holidays, Gross());
             }
             Logs.Info("app", "Warm", "months: " + string.Join(", ", Summaries.Index(null).Months.Take(3).Select(m => $"{m.Year}-{m.Month:00}")));
         }
@@ -192,6 +201,12 @@ internal sealed class AppServices : IDisposable
                 throw new ArgumentException("Unknown choice.");
             case "hoursPerWeek" when !int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var hours) || hours is < 1 or > 168:
                 throw new ArgumentException("The hours of a week are a whole number from 1 to 168.");
+            case "grossSalary" when value.Length > 0 && !GrossSalary.IsAmount(value):
+                throw new ArgumentException("A gross salary is an amount above zero, such as 65000 or 32.50.");
+            case "grossSalaryCurrency" when value.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(value, "^[A-Z]{3}$"):
+                throw new ArgumentException("A currency is a three-letter code such as CAD.");
+            case "grossSalaryPer" when !GrossSalary.PerNames.ContainsKey(value):
+                throw new ArgumentException("Unknown choice.");
             case "calendarRates" when value.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(value, "^[A-Z]{3}[<>][A-Z]{3}$"):
                 throw new ArgumentException("Unknown choice.");
             case "section.expense" or "section.income" or "section.transfer" when value.Trim().Length is 0 or > 40:
@@ -206,7 +221,7 @@ internal sealed class AppServices : IDisposable
                 throw new ArgumentException("Invalid row order.");
             case "currency" or "ratesSource" or "dateFormat" or "theme" or "reportsFolder" or "window" or "periodTransfers" or "hideAmounts"
                 or "calendarHideCardPayments" or "calendarHideTransfers" or "calendarHideInvestments" or "pieShowAllCategories" or "pieShowAllBrands" or "chartsTopLevel"
-                or "hoursPerWeek" or "calendarRates"
+                or "hoursPerWeek" or "grossSalary" or "grossSalaryCurrency" or "grossSalaryPer" or "calendarRates"
                 or "section.expense" or "section.income" or "section.transfer" or "weekendDays" or "calendarFirstDay":
             case not null when key.StartsWith("order.", StringComparison.Ordinal):
                 Db.SetSetting(key, value);

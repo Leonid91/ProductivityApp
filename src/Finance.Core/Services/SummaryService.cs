@@ -122,9 +122,53 @@ public sealed record Conversion(string To, string Source, string Base, string Ur
 /// a week entered in Settings, shared by the working days of the week); per year: the same daily pay over
 /// <see cref="YearWorkingDays"/>, the working days of a year of the period (on average when it runs over several years);
 /// per two weeks: the daily pay over two weeks of working days; per month: a twelfth of the pay of a year.
+/// <see cref="Gross"/>: the gross salary entered in Settings worked out the same way (null when none was entered, or
+/// when it cannot be converted to the display currency); <see cref="Taxes"/>: the gross less the net.
 /// </summary>
 public sealed record SalaryRate(decimal Net, int WorkingDays, decimal HoursPerDay, decimal PerDay, decimal PerHour, decimal YearWorkingDays, decimal PerYear, decimal HoursPerWeek,
-    decimal PerTwoWeeks, decimal PerMonth);
+    decimal PerTwoWeeks, decimal PerMonth, GrossRate? Gross = null, TaxEstimate? Taxes = null);
+
+/// <summary>What a gross salary entered in Settings is for: an hour, a working day, two weeks, a month or a year.</summary>
+public enum SalaryPer { Hour, Day, TwoWeeks, Month, Year }
+
+/// <summary>
+/// The gross salary entered in Settings > General > Analytics: an amount in a currency for an hour, a working day, two
+/// weeks, a month or a year.
+/// </summary>
+public sealed record GrossSalary(decimal Amount, string Currency, SalaryPer Per)
+{
+    /// <summary>The largest amount taken (a typing slip beyond it is refused).</summary>
+    public const decimal MaxAmount = 1_000_000_000_000m;
+
+    /// <summary>The setting's names of <see cref="SalaryPer"/>.</summary>
+    public static readonly IReadOnlyDictionary<string, SalaryPer> PerNames = new Dictionary<string, SalaryPer>(StringComparer.Ordinal)
+    {
+        ["hour"] = SalaryPer.Hour, ["day"] = SalaryPer.Day, ["twoWeeks"] = SalaryPer.TwoWeeks, ["month"] = SalaryPer.Month, ["year"] = SalaryPer.Year,
+    };
+
+    /// <summary>An amount of the setting: a number above zero written with a dot, at most two decimals.</summary>
+    public static bool IsAmount(string text) =>
+        System.Text.RegularExpressions.Regex.IsMatch(text, @"^\d{1,13}(\.\d{1,2})?$")
+        && decimal.Parse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture) is > 0 and <= MaxAmount;
+
+    /// <summary>The settings read back (null when no amount was entered).</summary>
+    public static GrossSalary? Read(string amount, string currency, string per) =>
+        IsAmount(amount) && currency.Length == 3 && PerNames.TryGetValue(per, out var p)
+            ? new GrossSalary(decimal.Parse(amount, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture), currency, p) : null;
+}
+
+/// <summary>
+/// The gross salary worked out per hour, per working day, per two weeks, per month and per year, in the display currency,
+/// the same way as the net salary of the period: <see cref="Entered"/> (in <see cref="EnteredCurrency"/>, for
+/// <see cref="EnteredPer"/>) is turned into a pay per working day, and the other figures come from it.
+/// </summary>
+public sealed record GrossRate(decimal Entered, string EnteredCurrency, SalaryPer EnteredPer, decimal PerHour, decimal PerDay, decimal PerTwoWeeks, decimal PerMonth, decimal PerYear);
+
+/// <summary>
+/// What the gross salary loses on its way to the net salary, figure by figure (the gross shown less the net shown), and
+/// <see cref="Rate"/>: that share of the gross, in percent.
+/// </summary>
+public sealed record TaxEstimate(decimal PerHour, decimal PerDay, decimal PerTwoWeeks, decimal PerMonth, decimal PerYear, decimal Rate);
 
 /// <summary>A period bank by bank, then every bank together, all in the global display currency.</summary>
 public sealed record PeriodReport
@@ -227,7 +271,7 @@ public sealed class SummaryService(Database db)
     /// holidays, the day): going back to a period, or scrolling back to it, shows it at once.
     /// </summary>
     private readonly LinkedList<(ReportKey Key, PeriodReport Report)> _reports = new();
-    private sealed record ReportKey(DateOnly From, DateOnly To, Granularity G, string Global, ExchangeRates Rates, string Source, Holidays? Holidays, string Weekend, decimal Hours, long Version, long Bookkeeping, DateOnly Today);
+    private sealed record ReportKey(DateOnly From, DateOnly To, Granularity G, string Global, ExchangeRates Rates, string Source, Holidays? Holidays, string Weekend, decimal Hours, GrossSalary? Gross, long Version, long Bookkeeping, DateOnly Today);
 
     /// <summary>At most this many reports are kept, holding at most <see cref="KeptOperations"/> operations together.</summary>
     private const int KeptReports = 8, KeptOperations = 60_000;
@@ -242,11 +286,11 @@ public sealed class SummaryService(Database db)
     /// out of the totals.
     /// </summary>
     /// <remarks>The report returned is shared with the next callers asking for the same period: it is never changed.</remarks>
-    public PeriodReport Report(DateOnly from, DateOnly to, Granularity g, string global, ExchangeRates rates, Holidays? holidays = null)
+    public PeriodReport Report(DateOnly from, DateOnly to, Granularity g, string global, ExchangeRates rates, Holidays? holidays = null, GrossSalary? gross = null)
     {
         // The source of rates and the weekend days chosen are read as the report would read them.
         var key = new ReportKey(from, to, g, global, rates, rates.Source.Id, holidays, holidays is null ? "" : string.Join(',', holidays.Weekend().Order()), holidays?.WeekHours() ?? 0,
-            db.Version, db.BookkeepingVersion, DateOnly.FromDateTime(DateTime.Today));
+            gross, db.Version, db.BookkeepingVersion, DateOnly.FromDateTime(DateTime.Today));
         lock (_reports)
         {
             for (var n = _reports.First; n is not null; n = n.Next)
@@ -257,7 +301,7 @@ public sealed class SummaryService(Database db)
                     return n.Value.Report;
                 }
         }
-        var report = Make(from, to, g, global, rates, holidays);
+        var report = Make(from, to, g, global, rates, holidays, gross);
         // Read again after: a write while it was made leaves it out of the kept ones.
         if (db.Version != key.Version || db.BookkeepingVersion != key.Bookkeeping) return report;
         lock (_reports)
@@ -269,7 +313,7 @@ public sealed class SummaryService(Database db)
         return report;
     }
 
-    private PeriodReport Make(DateOnly from, DateOnly to, Granularity g, string global, ExchangeRates rates, Holidays? holidays)
+    private PeriodReport Make(DateOnly from, DateOnly to, Granularity g, string global, ExchangeRates rates, Holidays? holidays, GrossSalary? gross)
     {
         if (to < from) throw new ArgumentException("The period ends before it starts.");
         var all = db.Transactions(from, to);
@@ -319,8 +363,19 @@ public sealed class SummaryService(Database db)
             Conversion = new Conversion(global, status.Source, status.Base, status.Url, status.UpdatedAt, status.Latest, lines),
             Unconverted = [.. all.Where(t => t.Currency != global && !everyConversion.ContainsKey(t.Id)).Select(t => t.Id)],
             BusinessDays = holidays?.BusinessDays(from, to),
-            Salary = holidays is null ? null : SalaryOf(PaysAround(from, to, global, rates, source), from, to, holidays),
+            Salary = holidays is null ? null : SalaryOf(PaysAround(from, to, global, rates, source), from, to, holidays, gross, GrossIn(gross, global, to, rates, source, status.Latest)),
         };
+    }
+
+    /// <summary>
+    /// The amount of the gross salary entered, in the display currency: converted at the rate of the period's last day,
+    /// or of the latest rate published when the period ends after it (null when none was entered or no rate is known).
+    /// </summary>
+    private static decimal? GrossIn(GrossSalary? gross, string global, DateOnly to, ExchangeRates rates, RateSource source, string? latest)
+    {
+        if (gross is null || gross.Currency == global) return gross?.Amount;
+        var day = DateOnly.TryParseExact(latest, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var l) && l < to ? l : to;
+        return rates.Convert(source, gross.Amount, gross.Currency, global, day)?.Amount;
     }
 
     /// <summary>The category of salaries, or one nested in it.</summary>
@@ -352,7 +407,8 @@ public sealed class SummaryService(Database db)
     /// of those days in it, so a month with three pays of a pay every two weeks counts what was earned in that month. The
     /// working days are those the pays are for, within the period: the month under way counts up to its last pay.
     /// </summary>
-    public static SalaryRate? SalaryOf(IEnumerable<Transaction> txs, DateOnly from, DateOnly to, Holidays holidays)
+    /// <param name="gross">The gross salary entered in Settings, if any; <paramref name="grossAmount"/>: its amount in the display currency.</param>
+    public static SalaryRate? SalaryOf(IEnumerable<Transaction> txs, DateOnly from, DateOnly to, Holidays holidays, GrossSalary? gross = null, decimal? grossAmount = null)
     {
         var net = 0m;
         DateOnly? first = null, last = null;
@@ -388,13 +444,33 @@ public sealed class SummaryService(Database db)
         var hoursPerDay = weekHours / perWeek;
         var years = Enumerable.Range(from.Year, to.Year - from.Year + 1).ToList();
         var yearDays = (decimal)years.Sum(y => Holidays.WorkingDays(new DateOnly(y, 1, 1), new DateOnly(y, 12, 31), weekend)) / years.Count;
-        return new SalaryRate(net, days, Math.Round(hoursPerDay, 2),
-            Math.Round(net / days, 2, MidpointRounding.AwayFromZero),
-            Math.Round(net / (days * hoursPerDay), 2, MidpointRounding.AwayFromZero), Math.Round(yearDays, 1),
-            Math.Round(net / days * yearDays, 2, MidpointRounding.AwayFromZero), weekHours,
-            Math.Round(net / days * 2 * perWeek, 2, MidpointRounding.AwayFromZero),
-            Math.Round(net / days * yearDays / 12, 2, MidpointRounding.AwayFromZero));
+        var netRate = Rates(net / days, hoursPerDay, perWeek, yearDays);
+        var salary = new SalaryRate(net, days, Math.Round(hoursPerDay, 2), netRate.PerDay, netRate.PerHour, Math.Round(yearDays, 1), netRate.PerYear, weekHours,
+            netRate.PerTwoWeeks, netRate.PerMonth);
+        if (gross is null || grossAmount is not { } amount) return salary;
+        // The gross entered as a pay per working day, then worked out as the net is.
+        var grossDay = gross.Per switch
+        {
+            SalaryPer.Hour => amount * hoursPerDay,
+            SalaryPer.Day => amount,
+            SalaryPer.TwoWeeks => amount / (2 * perWeek),
+            SalaryPer.Month => amount * 12 / yearDays,
+            _ => amount / yearDays,
+        };
+        var g = Rates(grossDay, hoursPerDay, perWeek, yearDays);
+        // The taxes are the gross shown less the net shown, so that the three figures of each column add up.
+        var taxes = new TaxEstimate(g.PerHour - netRate.PerHour, g.PerDay - netRate.PerDay, g.PerTwoWeeks - netRate.PerTwoWeeks, g.PerMonth - netRate.PerMonth,
+            g.PerYear - netRate.PerYear, Math.Round((grossDay - net / days) / grossDay * 100, 1, MidpointRounding.AwayFromZero));
+        return salary with { Gross = new GrossRate(gross.Amount, gross.Currency, gross.Per, g.PerHour, g.PerDay, g.PerTwoWeeks, g.PerMonth, g.PerYear), Taxes = taxes };
     }
+
+    /// <summary>A pay per working day worked out per hour, per day, per two weeks (of working days), per month (a twelfth of a year) and per year.</summary>
+    private static (decimal PerHour, decimal PerDay, decimal PerTwoWeeks, decimal PerMonth, decimal PerYear) Rates(decimal perDay, decimal hoursPerDay, decimal perWeek, decimal yearDays) => (
+        Math.Round(perDay / hoursPerDay, 2, MidpointRounding.AwayFromZero),
+        Math.Round(perDay, 2, MidpointRounding.AwayFromZero),
+        Math.Round(perDay * 2 * perWeek, 2, MidpointRounding.AwayFromZero),
+        Math.Round(perDay * yearDays / 12, 2, MidpointRounding.AwayFromZero),
+        Math.Round(perDay * yearDays, 2, MidpointRounding.AwayFromZero));
 
     /// <summary>
     /// Operations in <paramref name="to"/>: the ones in another currency converted at the rate of their day, the ones

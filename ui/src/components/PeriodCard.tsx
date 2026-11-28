@@ -9,7 +9,7 @@ import Payments from '@mui/icons-material/PaymentsRounded'
 import AccountBalance from '@mui/icons-material/AccountBalanceOutlined'
 import Public from '@mui/icons-material/PublicRounded'
 import CurrencyExchange from '@mui/icons-material/CurrencyExchangeRounded'
-import { api, globalTransactions, type Category, type Conversion, type ConversionLine, type Granularity, type PeriodReport, type PeriodSummary, type SalaryRate, type TransactionView } from '../api'
+import { api, globalTransactions, type Category, type Conversion, type ConversionLine, type Granularity, type PeriodReport, type PeriodSummary, type SalaryPer, type SalaryRate, type TransactionView } from '../api'
 import { useApp } from '../AppContext'
 import { formatDate, money, moneyBeside, plural } from '../format'
 import { amountsHidden, MASK, useAmountsHidden } from '../mask'
@@ -398,12 +398,39 @@ function SalaryLine({ salary, currency }: { salary: SalaryRate; currency: string
   useAmountsHidden()
   const tip = `${money(salary.net, currency)} of salary over ${plural(salary.workingDays, 'working day')} (weekends left out, holidays paid), `
     + `${salary.hoursPerDay} hours a day (${salary.hoursPerWeek} a week). A year: ${salary.yearWorkingDays} working days.`
+  const { gross, taxes } = salary
   return (
-    <Box data-salary title={tip} sx={{ mt: 2, pt: 1.75, borderTop: 1, borderColor: 'divider' }}>
-      <Typography variant="body2" sx={{ fontWeight: 650, mb: 0.75 }}>Net salary</Typography>
+    <>
+      <SalaryFigures title="Net salary" tip={tip} rates={salary} currency={currency} data-salary />
+      {/* The gross salary entered in Settings, worked out as the net is; the taxes are the one less the other. */}
+      {gross && <SalaryFigures title="Estimated gross salary" rates={gross} currency={currency} data-gross-salary
+        tip={`Entered in Settings: ${money(gross.entered, gross.enteredCurrency)} ${enteredPer[gross.enteredPer]}${gross.enteredCurrency === currency ? '' : `, converted to ${currency}`}.`} />}
+      {taxes && <SalaryFigures title="Estimated taxes" rates={taxes} currency={currency} data-taxes tip="Estimated gross salary less net salary."
+        side={<Typography variant="body2" color="text.secondary" className="tnum" data-tax-rate>{amountsHidden() ? MASK : `${taxes.rate.toFixed(1)}% of gross`}</Typography>} />}
+    </>
+  )
+}
+
+/** What a gross salary entered in Settings is for, after its amount. */
+const enteredPer: Record<SalaryPer, string> = { hour: 'per hour', day: 'per day', twoWeeks: 'per two weeks', month: 'per month', year: 'per year' }
+
+/** One block under the Income chart: a title (and a figure beside it), then a pay per hour, day, two weeks, month and year. */
+function SalaryFigures({ title, tip, rates, currency, side, ...data }: {
+  title: string
+  tip: string
+  rates: { perHour: number; perDay: number; perTwoWeeks: number; perMonth: number; perYear: number }
+  currency: string
+  side?: ReactNode
+} & Record<`data-${string}`, string | boolean>) {
+  return (
+    <Box {...data} title={tip} sx={{ mt: 2, pt: 1.75, borderTop: 1, borderColor: 'divider' }}>
+      <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1, mb: 0.75 }}>
+        <Typography variant="body2" sx={{ fontWeight: 650 }}>{title}</Typography>
+        {side}
+      </Box>
       <Box data-salary-rates sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(96px, 1fr))', gap: 1 }}>
-        {([['Per hour', salary.perHour, 'data-salary-hour'], ['Per day', salary.perDay, 'data-salary-day'], ['Per two weeks', salary.perTwoWeeks, 'data-salary-two-weeks'],
-          ['Per month', salary.perMonth, 'data-salary-month'], ['Per year', salary.perYear, 'data-salary-year']] as const).map(([label, v, attr]) => (
+        {([['Per hour', rates.perHour, 'data-salary-hour'], ['Per day', rates.perDay, 'data-salary-day'], ['Per two weeks', rates.perTwoWeeks, 'data-salary-two-weeks'],
+          ['Per month', rates.perMonth, 'data-salary-month'], ['Per year', rates.perYear, 'data-salary-year']] as const).map(([label, v, attr]) => (
           <Box key={label} {...{ [attr]: '' }}>
             <Typography variant="body2" color="text.secondary" noWrap>{label}</Typography>
             <Typography className="tnum" sx={{ fontWeight: 650, fontSize: 17 }}>{money(v, currency)}</Typography>

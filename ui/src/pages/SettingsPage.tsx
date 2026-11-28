@@ -8,9 +8,10 @@ import FolderOpen from '@mui/icons-material/FolderOpenRounded'
 import AccountBalance from '@mui/icons-material/AccountBalanceRounded'
 import Refresh from '@mui/icons-material/RefreshRounded'
 import ReceiptLong from '@mui/icons-material/ReceiptLongRounded'
-import { accountKinds, api, currencies, dateFormats, type Account, type AccountKind, type Bank, type BankingSystem, type CentralBank, type DateFormat, type RateSource } from '../api'
+import { accountKinds, api, currencies, dateFormats, type Account, type AccountKind, type Bank, type BankingSystem, type CentralBank, type DateFormat, type RateSource, type SalaryPer } from '../api'
 import { useApp } from '../AppContext'
 import { formatDate, formatExample } from '../format'
+import { amountSetting } from '../typedAmount'
 import { FileBrowser } from '../components/FileBrowser'
 import { ConfirmDialog, EmptyState, PageHeader, SectionCard } from '../components/common'
 import { useRowOrder } from '../components/order'
@@ -40,7 +41,43 @@ function HoursField({ value, onSave }: { value: string; onSave: (v: string) => v
   const save = () => { if (valid && String(n) !== value) onSave(String(n)); else if (!valid) setText(value) }
   return (
     <TextField size="small" value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
-      error={!valid} sx={{ width: 120 }} slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-label': 'Hours worked per week', 'data-hours-per-week': '', className: 'tnum' }, input: { endAdornment: <Typography variant="body2" color="text.secondary">hours</Typography> } }} />
+      error={!valid} sx={{ width: 150 }} slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-label': 'Hours worked per week', 'data-hours-per-week': '', className: 'tnum' }, input: { endAdornment: <Typography variant="body2" color="text.secondary">hours</Typography> } }} />
+  )
+}
+
+/** What a gross salary is for, after its amount. */
+const salaryPers: { value: SalaryPer; label: string }[] = [
+  { value: 'hour', label: 'per hour' }, { value: 'day', label: 'per day' }, { value: 'twoWeeks', label: 'per two weeks' },
+  { value: 'month', label: 'per month' }, { value: 'year', label: 'per year' },
+]
+
+/**
+ * The gross salary: an amount (empty for none), its currency and what it is for, each saved when chosen (the amount
+ * when Enter is pressed or the field is left). The amount takes the display currency the first time it is saved.
+ */
+function GrossSalaryFields() {
+  const { settings, setSetting } = useApp()
+  const value = settings.grossSalary ?? ''
+  const currency = settings.grossSalaryCurrency || settings.currency
+  const [text, setText] = useState(value)
+  useEffect(() => setText(value), [value])
+  const typed = amountSetting(text)
+  const save = async () => {
+    if (typed === null) { setText(value); return }
+    if (typed === value) { setText(value); return }
+    if (!settings.grossSalaryCurrency) await setSetting('grossSalaryCurrency', currency)
+    await setSetting('grossSalary', typed)
+  }
+  return (
+    <Box data-gross-salary-fields sx={{ display: 'flex', gap: 1 }}>
+      <TextField size="small" value={text} onChange={(e) => setText(e.target.value)} onBlur={() => void save()} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+        error={typed === null} sx={{ width: 140 }} slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': 'Gross salary', 'data-gross-salary-amount': '', className: 'tnum' } }} />
+      <CurrencySelect value={currency} onChange={(c) => void setSetting('grossSalaryCurrency', c)} width={96} />
+      <TextField select size="small" value={settings.grossSalaryPer || 'year'} onChange={(e) => void setSetting('grossSalaryPer', e.target.value)} sx={{ width: 150 }}
+        slotProps={{ htmlInput: { 'aria-label': 'Gross salary is', 'data-gross-salary-per': '' } }}>
+        {salaryPers.map((p) => <MenuItem key={p.value} value={p.value}>{p.label}</MenuItem>)}
+      </TextField>
+    </Box>
   )
 }
 
@@ -400,6 +437,10 @@ function General({ confirm, onEditRates }: { confirm: (c: Confirm) => void; onEd
         {/* The net salary per hour (under the Income chart): the salary of a period over its working days of these hours. */}
         <Row label="Hours worked per week">
           <HoursField value={settings.hoursPerWeek || '40'} onSave={(v) => void setSetting('hoursPerWeek', v)} />
+        </Row>
+        {/* The estimated gross salary and taxes under the net salary: this amount worked out per hour, day, two weeks, month and year. */}
+        <Row label="Gross salary">
+          <GrossSalaryFields />
         </Row>
       </SectionCard>
 

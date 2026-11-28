@@ -82,8 +82,85 @@ public sealed class SummaryServiceHolidaysTests : IDisposable
         return (holidays, rates, account);
     }
 
-    private SalaryRate? Salary(Holidays holidays, ExchangeRates rates, string currency = "CAD", int month = 12) =>
-        _store.Summaries.Report(new(2026, month, 1), Formatting.MonthEnd(2026, month), Granularity.Month, currency, rates, holidays).Salary;
+    private SalaryRate? Salary(Holidays holidays, ExchangeRates rates, string currency = "CAD", int month = 12, GrossSalary? gross = null) =>
+        _store.Summaries.Report(new(2026, month, 1), Formatting.MonthEnd(2026, month), Granularity.Month, currency, rates, holidays, gross).Salary;
+
+    [Fact]
+    public void Report_GrossSalaryOfAYear_GivesTheGrossPerHourDayTwoWeeksMonthAndYear()
+    {
+        var (holidays, rates) = DecemberWithSalaries();
+
+        var gross = Salary(holidays, rates, gross: new GrossSalary(65000m, "CAD", SalaryPer.Year))!.Gross!;
+
+        // 65,000 / 261 working days a day, over 8 hours; two weeks: 10 working days; a month: a twelfth of 65,000.
+        Assert.Equal((31.13m, 249.04m, 2490.42m, 5416.67m, 65000m), (gross.PerHour, gross.PerDay, gross.PerTwoWeeks, gross.PerMonth, gross.PerYear));
+    }
+
+    [Theory]
+    [InlineData(31.25, SalaryPer.Hour)]
+    [InlineData(250, SalaryPer.Day)]
+    [InlineData(2500, SalaryPer.TwoWeeks)]
+    [InlineData(5437.5, SalaryPer.Month)]
+    [InlineData(65250, SalaryPer.Year)]
+    public void Report_SameGrossEnteredForAnyLength_GivesTheSameFigures(double amount, SalaryPer per)
+    {
+        var (holidays, rates) = DecemberWithSalaries();
+
+        var gross = Salary(holidays, rates, gross: new GrossSalary((decimal)amount, "CAD", per))!.Gross!;
+
+        // 250 a working day of 8 hours, 10 working days in two weeks, 261 in 2026.
+        Assert.Equal((31.25m, 250m, 2500m, 5437.5m, 65250m, (decimal)amount, per), (gross.PerHour, gross.PerDay, gross.PerTwoWeeks, gross.PerMonth, gross.PerYear, gross.Entered, gross.EnteredPer));
+    }
+
+    [Fact]
+    public void Report_GrossSalaryEntered_GivesTheTaxesAsTheGrossLessTheNet()
+    {
+        var (holidays, rates) = DecemberWithSalaries();
+
+        var salary = Salary(holidays, rates, gross: new GrossSalary(65000m, "CAD", SalaryPer.Year))!;
+
+        // Net 24.07, 192.55, 1,925.47, 4,187.89 and 50,254.64; (249.0421 - 192.5465) / 249.0421 of the gross.
+        Assert.Equal(new TaxEstimate(7.06m, 56.49m, 564.95m, 1228.78m, 14745.36m, 22.7m), salary.Taxes);
+    }
+
+    [Fact]
+    public void Report_GrossSalaryInAnotherCurrency_ConvertsItToTheDisplayCurrency()
+    {
+        var (holidays, rates) = DecemberWithSalaries();
+
+        var gross = Salary(holidays, rates, gross: new GrossSalary(50000m, "EUR", SalaryPer.Year))!.Gross!;
+
+        // 1 EUR = 1.5 CAD.
+        Assert.Equal((75000m, 50000m, "EUR"), (gross.PerYear, gross.Entered, gross.EnteredCurrency));
+    }
+
+    [Fact]
+    public void Report_GrossSalaryInACurrencyWithoutRate_GivesNoGrossNorTaxes()
+    {
+        var (holidays, rates) = DecemberWithSalaries();
+
+        var salary = Salary(holidays, rates, gross: new GrossSalary(50000m, "JPY", SalaryPer.Year))!;
+
+        Assert.Equal(((GrossRate?)null, (TaxEstimate?)null), (salary.Gross, salary.Taxes));
+    }
+
+    [Fact]
+    public void Report_NoGrossSalaryEntered_GivesNoGrossNorTaxes()
+    {
+        var (holidays, rates) = DecemberWithSalaries();
+
+        var salary = Salary(holidays, rates)!;
+
+        Assert.Equal(((GrossRate?)null, (TaxEstimate?)null), (salary.Gross, salary.Taxes));
+    }
+
+    [Fact]
+    public void Report_GrossSalaryEnteredInAMonthWithoutSalary_SaysNoSalary()
+    {
+        var (holidays, rates) = DecemberWithSalaries();
+
+        Assert.Null(Salary(holidays, rates, month: 10, gross: new GrossSalary(65000m, "CAD", SalaryPer.Year)));
+    }
 
     [Fact]
     public void Report_SalariesOfAMonth_GivesTheNetPayPerWorkingDayAndHourWithPaidHolidaysCounted()

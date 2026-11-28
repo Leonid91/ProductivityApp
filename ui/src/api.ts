@@ -269,7 +269,13 @@ export interface Holiday { day: string; name: string; location: string; observed
  * (the hours of a week in Settings shared by the working days of the week); per year, the same daily pay over the
  * working days of a year.
  */
-export interface SalaryRate { net: number; workingDays: number; hoursPerDay: number; perDay: number; perHour: number; yearWorkingDays: number; perYear: number; hoursPerWeek: number; perTwoWeeks: number; perMonth: number }
+export interface SalaryRate { net: number; workingDays: number; hoursPerDay: number; perDay: number; perHour: number; yearWorkingDays: number; perYear: number; hoursPerWeek: number; perTwoWeeks: number; perMonth: number; gross: GrossRate | null; taxes: TaxEstimate | null }
+/** What a gross salary entered in Settings is for. */
+export type SalaryPer = 'hour' | 'day' | 'twoWeeks' | 'month' | 'year'
+/** The gross salary entered in Settings (entered, in enteredCurrency, for enteredPer) worked out as the net salary is, in the display currency. */
+export interface GrossRate { entered: number; enteredCurrency: string; enteredPer: SalaryPer; perHour: number; perDay: number; perTwoWeeks: number; perMonth: number; perYear: number }
+/** The gross shown less the net shown, figure by figure; rate: that share of the gross, in percent. */
+export interface TaxEstimate { perHour: number; perDay: number; perTwoWeeks: number; perMonth: number; perYear: number; rate: number }
 
 export interface PeriodIndex { months: MonthEntry[]; years: number[]; currencies: string[]; first: string | null; last: string | null }
 

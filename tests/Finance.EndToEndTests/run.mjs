@@ -1538,6 +1538,58 @@ try {
   await shot(p, '24j-analytics-salary.png')
 
   {
+    // Settings > General > Analytics: the gross salary under the hours of a week, typed with its thousands grouped,
+    // its currency (the display currency at first) and its length chosen; Analytics then shows the estimated gross
+    // salary and the estimated taxes (the gross less the net, and their share of the gross) under the net salary.
+    await p.clickText('Settings', { selector: 'nav button' })
+    await p.clickText('General', { selector: 'button' })
+    await sleep(600)
+    const analyticsRows = await p.eval(`(() => {
+      const card = [...document.querySelectorAll('main h6')].filter(h => h.innerText === 'Analytics').at(-1).closest('div').parentElement
+      return [...card.children].filter(r => r.querySelector('.MuiInputBase-root')).map(r => ({ label: r.firstElementChild.innerText, right: Math.round([...r.querySelectorAll('.MuiInputBase-root')].at(-1).getBoundingClientRect().right), width: Math.round([...r.querySelectorAll('.MuiInputBase-root')].at(-1).getBoundingClientRect().width), values: [...r.querySelectorAll('.MuiInputBase-root')].map(v => (v.querySelector('[role=combobox]')?.innerText ?? v.querySelector('input').value).replace(/[\\u200b\\s]+/g, ' ').trim()) }))
+    })()`)
+    check('Settings > Analytics: the gross salary under the hours of a week, values aligned, the display currency and a year at first',
+      analyticsRows.map((r) => r.label).join() === 'Hours worked per week,Gross salary' && new Set(analyticsRows.map((r) => r.right)).size === 1 && new Set(analyticsRows.map((r) => r.width)).size === 1
+      && analyticsRows[1].values.join() === ',CAD,per year', JSON.stringify(analyticsRows))
+    await typeInto('[data-gross-salary-amount]', '65 000')
+    await p.eval(`document.querySelector('[data-gross-salary-fields]').scrollIntoView({ block: 'center' })`)
+    await shot(p, '24j-settings-gross-salary.png')
+    await p.mouseClick('[data-gross-salary-fields] [role=combobox]', 1)
+    await p.clickText('per month', { selector: '[role=option]' })
+    await sleep(500)
+    const monthly = await p.engine('periods.report', { from: '2025-12-01', to: '2025-12-31', granularity: 'month' })
+    const savedMonthly = (await p.engine('app.init')).settings
+    check('the gross salary typed, its length chosen: saved as an amount, in the display currency, per month',
+      savedMonthly.grossSalary === '65000' && savedMonthly.grossSalaryCurrency === 'CAD' && savedMonthly.grossSalaryPer === 'month' && monthly.salary.gross?.perMonth === 65000,
+      `${JSON.stringify([savedMonthly.grossSalary, savedMonthly.grossSalaryCurrency, savedMonthly.grossSalaryPer])} ${JSON.stringify(monthly.salary.gross)}`)
+    await p.mouseClick('[data-gross-salary-fields] [role=combobox]', 1)
+    await p.clickText('per year', { selector: '[role=option]' })
+    await sleep(500)
+    await p.clickText('Analytics', { selector: 'nav button' })
+    await p.waitFor(`document.querySelector('section[data-period="2025-12-01"]') !== null`, 20000, 'December in Analytics')
+    await p.eval(`document.querySelector('section[data-period="2025-12-01"]').scrollIntoView({ block: 'start' })`)
+    await p.waitFor(`document.querySelector('section[data-period="2025-12-01"] [data-taxes]') !== null`, 20000, 'the taxes in December')
+    await p.eval(`document.querySelector('section[data-period="2025-12-01"] [data-gross-salary]').scrollIntoView({ block: 'center' })`)
+    await sleep(600)
+    const yearly = (await p.engine('periods.report', { from: '2025-12-01', to: '2025-12-31', granularity: 'month' })).salary
+    const block = (attr) => `(() => { const s = document.querySelector('section[data-period="2025-12-01"] [${attr}]'); const v = (a) => s.querySelector('[' + a + ']')?.innerText.replace(/\\s+/g, ' ').trim(); return { title: s.querySelector('p').innerText, rate: s.querySelector('[data-tax-rate]')?.innerText ?? null, figures: [v('data-salary-hour'), v('data-salary-day'), v('data-salary-two-weeks'), v('data-salary-month'), v('data-salary-year')], left: Math.round(s.querySelector('[data-salary-month]').getBoundingClientRect().left) } })()`
+    const [netShown, grossShown, taxesShown] = [await p.eval(block('data-salary')), await p.eval(block('data-gross-salary')), await p.eval(block('data-taxes'))]
+    const figures = (r) => [`Per hour ${moneyCad(r.perHour)}`, `Per day ${moneyCad(r.perDay)}`, `Per two weeks ${moneyCad(r.perTwoWeeks)}`, `Per month ${moneyCad(r.perMonth)}`, `Per year ${moneyCad(r.perYear)}`].join()
+    const g = yearly.gross, t = yearly.taxes
+    const keys = ['perHour', 'perDay', 'perTwoWeeks', 'perMonth', 'perYear']
+    check('Analytics: the estimated gross salary (65,000 a year) and the estimated taxes, the gross less the net, under the net salary',
+      g && t && g.perYear === 65000 && Math.abs(g.perMonth - 65000 / 12) < 0.006 && keys.every((k) => Math.abs(t[k] - (g[k] - yearly[k])) < 0.0001)
+      && Math.abs(t.rate - Math.round((g.perYear - yearly.net / yearly.workingDays * yearly.yearWorkingDays) / g.perYear * 1000) / 10) < 0.11
+      && grossShown.title === 'Estimated gross salary' && taxesShown.title === 'Estimated taxes' && taxesShown.rate === `${t.rate.toFixed(1)}% of gross`
+      && grossShown.figures.join() === figures(g) && taxesShown.figures.join() === figures(t) && netShown.figures.join() === figures(yearly)
+      && grossShown.left === netShown.left && taxesShown.left === netShown.left,
+      `${JSON.stringify([netShown, grossShown, taxesShown])} ${JSON.stringify(yearly)}`)
+    await shot(p, '24j-analytics-gross-taxes.png')
+    await p.eval(`document.querySelector('section[data-period="2025-12-01"] [data-salary]').scrollIntoView({ block: 'center' })`)
+    await sleep(400)
+  }
+
+  {
     // The eye of the menu: every amount of the page (totals, operations, charts, salary) reads as dots, and comes back.
     const amountsOnPage = `(() => { const texts = [document.querySelector('main').innerText, ...[...document.querySelectorAll('main svg text, main svg title')].map((t) => t.textContent)].join(' '); return { money: (texts.match(/[$€£]\\s?\\d|\\d%/g) ?? []).length, dots: (texts.match(/•••••/g) ?? []).length } })()`
     const eye = await p.eval(`(() => { const e = document.querySelector('nav [data-hide-amounts]'); const c = document.querySelector('nav [data-global-currency]'); const r = e.getBoundingClientRect(); const q = c.getBoundingClientRect(); return { label: e.getAttribute('aria-label'), next: e.nextElementSibling === c, size: [r.width, r.height], currency: [q.width, q.height], above: r.bottom <= q.top + 0.5 } })()`)

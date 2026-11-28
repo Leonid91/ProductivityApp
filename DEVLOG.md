@@ -1678,3 +1678,26 @@ real app with `tools/e2e/perf.mjs`.
 - End-to-end: 263/263 in WebView2 (the released configuration) and in WebKit, the salary check now reading the title,
   the order and the five figures. Unit 5280/5280, integration 1156 (2 skipped where the machine has no text
   recognition, as before), both targets together; page 28/28. 0 compiler warnings.
+
+## November 28th, 2026 - The estimated gross salary and taxes - Commit 61
+
+### Added
+- Settings > General > Analytics: Gross salary, under Hours worked per week: an amount (typed with its thousands
+  grouped or not, a dot or a comma for the cents), its currency (the display currency at first) and what it is for: per
+  hour, per day, per two weeks, per month or per year. Empty: no gross salary. The values of the section in one column
+  of the same width.
+- Analytics, under the net salary: Estimated gross salary, the amount entered worked out per hour, per day, per two
+  weeks, per month and per year the same way as the net salary (the same working days and hours of a week), converted
+  to the display currency at the rate of the period's last day when it is in another currency. Then Estimated taxes:
+  the gross shown less the net shown, figure by figure, and beside its title their share of the gross ("24.8% of
+  gross"). Shown only in periods with a net salary; the eye hides them like every amount. The exported PDF names them
+  under the net salary.
+
+### Checked
+- End-to-end in WebView2 (the released configuration): 266/266, with new checks: the Settings row (place, values
+  aligned, display currency and a year at first), "65 000" typed and the length chosen (saved as 65000, CAD, per month),
+  and the gross and taxes of December read on Analytics against the engine (taxes = gross less net in each column, the
+  share, columns aligned with the net salary). Unit 5318/5318, integration 1180 (2 skipped where the machine has no
+  text recognition, as before), page 49/49 (amounts as typed). 0 compiler warnings.
+- Not checked this time: WebKit end-to-end (two runs stopped early in parts this change does not touch: the
+  currency menu, then the template editor's columns) and the frame rate.

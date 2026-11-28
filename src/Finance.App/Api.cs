@@ -418,7 +418,7 @@ internal static class Api
     /// <summary>The period of a report: every bank, then all of them in the global currency.</summary>
     private static PeriodReport ReportFrom(JsonElement p, AppServices s) => s.Summaries.Report(
         ParseDate(p.Get<string>("from")), ParseDate(p.Get<string>("to")),
-        p.Opt<Granularity?>("granularity") ?? Granularity.Month, s.Setting("currency"), s.Rates, s.Holidays);
+        p.Opt<Granularity?>("granularity") ?? Granularity.Month, s.Setting("currency"), s.Rates, s.Holidays, s.Gross());
 
     private static ReportBuilder.Options ReportOptions(AppServices s) => new(
         PieShowAll: s.Setting("pieShowAllCategories") != "false",
