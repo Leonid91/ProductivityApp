@@ -1701,3 +1701,16 @@ real app with `tools/e2e/perf.mjs`.
   text recognition, as before), page 49/49 (amounts as typed). 0 compiler warnings.
 - Not checked this time: WebKit end-to-end (two runs stopped early in parts this change does not touch: the
   currency menu, then the template editor's columns) and the frame rate.
+
+## November 28th, 2026 - The salary stays in place in another currency - Commit 62
+
+### Fixed
+- Analytics with a single bank: picking another display currency moved the net salary, the estimated gross salary
+  and the estimated taxes from the bank's Income chart to the All banks block further down (shown once a bank is
+  converted), so they seemed gone. The only bank now keeps them, in any currency; with several banks they stay under
+  All banks, as before. The amounts were always converted (the rates of the central bank in use).
+
+### Checked
+- The real app on a copy of real data (one bank, CAD): Analytics in CAD, then EUR picked from the menu: the salary
+  blocks under the bank's Income chart both times, in euros the second time. 0 compiler warnings. End-to-end not run
+  (one line of the page changed; its samples have several banks).

@@ -751,8 +751,9 @@ export const PeriodCard = memo(function PeriodCard({ from, to, granularity, curr
     return () => { live = false; stops.forEach((s) => s()) }
   }, [wanted, from, to, granularity, currency, dataVersion, fail, onLoaded])
 
-  // The salary is written under the Income chart of every bank together, or of the only bank when it is alone.
-  const salaryWith = report && (showsGlobal(report) ? 'all' : report.banks[0]?.key)
+  // The salary is written under the Income chart of every bank together, or of the only bank when it is alone (in
+  // any display currency: converted, the only bank is in it too, and keeps the salary where it was).
+  const salaryWith = report && (report.banks.length > 1 ? 'all' : report.banks[0]?.key)
   const banksDrawn = report ? Math.max(0, Math.min(partsShown, kept ?? Infinity) - (folding ? 1 : 0)) : 0
 
   return (
