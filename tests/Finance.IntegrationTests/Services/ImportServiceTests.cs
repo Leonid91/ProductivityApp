@@ -116,10 +116,10 @@ public sealed class ImportServiceTests : IDisposable
         var result = await _store.ImportAsync("october.pdf", Render(spec));
 
         var october = _store.Summarize(new(2025, 10, 1), new(2025, 10, 31));
-        var transfers = spec.Transactions.Where(t => t.Label.Contains("E-TRANSFER")).Sum(t => t.Amount);
         Assert.Equal(spec.Transactions.Count, result.Added);
         Assert.Equal(-spec.Transactions.Where(t => t.Amount < 0).Sum(t => t.Amount), october.Expenses);
-        Assert.Equal(spec.Transactions.Where(t => t.Amount > 0).Sum(t => t.Amount) - transfers, october.Earnings);
+        // Money received by e-transfer from a person is earned too.
+        Assert.Equal(spec.Transactions.Where(t => t.Amount > 0).Sum(t => t.Amount), october.Earnings);
         Assert.Equal(october.Earnings - october.Expenses, october.Balance);
     }
 

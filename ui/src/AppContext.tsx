@@ -132,7 +132,7 @@ export function AppProvider({ info, children, onTheme }: { info: InitInfo; child
     void refreshBanks()
   }, [refreshAccounts, refreshBanks])
 
-  // Exchange rates of the chosen source: downloaded again every day (checked at start and every hour; a source chosen
+  // Exchange rates of the chosen source: downloaded again every day (checked at start and at each new day; a source chosen
   // in Settings is downloaded there at once, which checks it); the periods are drawn again with them.
   const lastSource = useRef(settings.ratesSource)
   useEffect(() => {
@@ -141,8 +141,15 @@ export function AppProvider({ info, children, onTheme }: { info: InitInfo; child
     const check = () => api.rates.ensure().then((r) => { if (r.updated) setDataVersion((v) => v + 1) }, () => undefined)
     if (changed) setDataVersion((v) => v + 1)
     else void check()
-    const hourly = setInterval(() => void check(), 3600_000)
-    return () => clearInterval(hourly)
+    // Then once a day, at the first minute of each new day while the app stays open.
+    let daily = 0
+    const tomorrow = () => {
+      const at = new Date()
+      at.setHours(24, 1, 0, 0)
+      daily = window.setTimeout(() => { void check(); tomorrow() }, at.getTime() - Date.now())
+    }
+    tomorrow()
+    return () => clearTimeout(daily)
   }, [settings.ratesSource])
 
   // Calendars of holidays: downloaded again every day too (checked at start and every hour); the periods and the

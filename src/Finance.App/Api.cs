@@ -117,7 +117,7 @@ internal static class Api
             if (updated) s.RatesChanged();
             return new { updated, sources = s.Rates.Views() };
         });
-        // Every source is downloaded again once a day (checked at start and every hour). Says whether the rates in use changed.
+        // Every source is downloaded again once a day (checked at start and at each new day). Says whether the rates in use changed.
         b.RegisterBackground("rates.ensure", async _ =>
         {
             var updated = await s.Rates.UpdateAllAsync(force: false);

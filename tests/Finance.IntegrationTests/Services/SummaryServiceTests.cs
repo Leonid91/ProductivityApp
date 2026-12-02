@@ -280,7 +280,7 @@ public sealed class SummaryServiceTests : IDisposable
 
     // ------------------------------------------------------------------------------------------------ movements
 
-    /// <summary>A chequing account sending money to savings, paying its card, sending to a person and investing; the card and the savings imported too.</summary>
+    /// <summary>A chequing account sending money to savings, paying its card, sending 35 to a person (spent) and investing; the card and the savings imported too.</summary>
     private async Task<PeriodSummary> MarchWithMovementsAsync()
     {
         await _store.ImportAsync("chq.csv", ChequingCsv(
@@ -302,10 +302,9 @@ public sealed class SummaryServiceTests : IDisposable
     {
         var summary = await MarchWithMovementsAsync();
 
-        Assert.Equal(4, summary.Movements.Count);
+        Assert.Equal(3, summary.Movements.Count);
         Assert.Contains(summary.Movements, m => (m.From, m.To, m.Amount, m.FromOutside, m.ToOutside) == ("Chequing", "Savings", 250m, false, false));
         Assert.Contains(summary.Movements, m => (m.From, m.To, m.Amount) == ("Chequing", "Card", 80.10m) && m.OtherId is not null);
-        Assert.Contains(summary.Movements, m => (m.From, m.To, m.Amount, m.ToOutside) == ("Chequing", Movements.Outside, 35m, true));
         Assert.Contains(summary.Movements, m => (m.From, m.To, m.Amount) == ("Chequing", Movements.OutsideInvestments, 500m));
     }
 
@@ -369,7 +368,8 @@ public sealed class SummaryServiceTests : IDisposable
     {
         var summary = await MarchWithMovementsAsync();
 
-        Assert.Equal(80.10m, summary.Expenses);
+        // The IGA purchase on the card, and the 35 sent to a person.
+        Assert.Equal(115.10m, summary.Expenses);
     }
 
     [Fact]
@@ -391,7 +391,7 @@ public sealed class SummaryServiceTests : IDisposable
         Assert.Equal(("Credit card", "Savings account"), (diagram.Nodes.Single(n => n.Name == "Card").Type, diagram.Nodes.Single(n => n.Name == "Savings").Type));
         var outside = diagram.Nodes.Single(n => n.Outside);
         Assert.Contains(outside.Parties, x => x.Name == "Investments" && x.Sent == 500m);
-        Assert.Equal(535m, outside.Parties.Sum(x => x.Sent));
+        Assert.Equal(500m, outside.Parties.Sum(x => x.Sent));
     }
 
     [Fact]
@@ -401,10 +401,10 @@ public sealed class SummaryServiceTests : IDisposable
         var diagram = summary.Diagram;
         string Box(string name) => diagram.Nodes.Single(n => n.Name == name).Id;
 
-        // Chequing to savings, to the card, and to the outside (its two outside movements, 35 and 500, in one arrow).
+        // Chequing to savings, to the card, and to the outside (the 500 invested; the 35 sent to a person is spent).
         Assert.Equal(3, diagram.Arrows.Count);
         Assert.Contains(diagram.Arrows, a => (a.From, a.To, a.Amount, a.Outside) == (Box("Chequing"), Box("Savings"), 250m, false));
-        Assert.Contains(diagram.Arrows, a => (a.From, a.To, a.Amount, a.Outside) == (Box("Chequing"), FlowDiagram.OutsideId, 535m, true));
+        Assert.Contains(diagram.Arrows, a => (a.From, a.To, a.Amount, a.Outside) == (Box("Chequing"), FlowDiagram.OutsideId, 500m, true));
         Assert.All(diagram.Arrows, a => Assert.StartsWith("M", a.Path));
         Assert.All(diagram.Arrows, a => Assert.EndsWith("Z", a.Head));
     }

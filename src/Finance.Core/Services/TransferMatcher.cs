@@ -47,6 +47,27 @@ public static class TransferMatcher
         ("Revolut", ["REVOLUT"]),
     ];
 
+    /// <summary>
+    /// Wordings of money sent to or received from another person (Interac e-Transfer, a transfer to another client of
+    /// the bank, Zelle, Lydia...). Such money that is not half of a movement between the person's own imported accounts
+    /// left them (an expense) or came to them (an income).
+    /// </summary>
+    public static readonly string[] PeopleWords =
+    [
+        "VIREMENT INTERAC", "INTERAC E TRANSFER", "INTERAC E TRF", "INTERAC TRANSFER", "E TRANSFER", "ETRANSFER", "E TFR", "SEND E TFR",
+        "EMAIL MONEY TRANSFER", "EMAIL MONEY TRF", "E MAIL MONEY TRANSFER", "E MAIL MONEY TRF", "VIREMENT ENTRE CLIENTS",
+        "ZELLE", "VENMO", "CASH APP", "LYDIA", "PAYLIB", "WERO", "TWINT", "BIZUM", "SWISH", "MOBILEPAY", "VIPPS", "SATISPAY", "BLIK",
+    ];
+
+    private static readonly string[] PeoplePadded = [.. PeopleWords.Select(w => " " + w + " ")];
+
+    /// <summary>The wording names money sent to or received from another person (see <see cref="PeopleWords"/>).</summary>
+    public static bool WithPeople(string rawLabel)
+    {
+        var padded = Words(rawLabel);
+        return PeoplePadded.Any(w => padded.Contains(w, StringComparison.Ordinal));
+    }
+
     /// <summary>Converts an amount from one currency to another at the rate of a day (null when no rate is known).</summary>
     public delegate decimal? Converter(decimal amount, string from, string to, DateOnly day);
 
@@ -61,7 +82,7 @@ public static class TransferMatcher
         if (accounts.Count < 2)
         {
             WriteLinks(db, []);
-            return changed;
+            return changed + People(db, []);
         }
         var bankNames = db.Banks().ToDictionary(b => b.Id, b => b.Name);
         // The person's banks holding money in several currencies are transfer services too, whatever their name, when a
@@ -130,7 +151,7 @@ public static class TransferMatcher
             foreach (var (o, i) in pairs) Pair(o, i);
             WriteLinks(db, pairs);
         });
-        return changed;
+        return changed + People(db, pairs);
 
         void Pair(Transaction o, Transaction best)
         {
@@ -264,6 +285,28 @@ public static class TransferMatcher
 
     /// <summary>Recognised spending or income (a shop, a salary...), as opposed to an unknown "other" line.</summary>
     private static bool IsSpendingOrIncome(Transaction t) => t.CategoryId is not (Categories.OtherExpense or Categories.OtherIncome) && !IsMovement(t);
+
+    /// <summary>
+    /// Money sent to or received from another person, left a transfer because no imported account holds its other half:
+    /// sent, it is an expense ("Other expenses"); received, an income ("Other income"). A category set by hand stays.
+    /// </summary>
+    private static int People(Database db, List<(Transaction Out, Transaction In)> pairs)
+    {
+        var linked = pairs.SelectMany(p => new[] { p.Out.Id, p.In.Id }).ToHashSet();
+        var changed = 0;
+        db.InTransaction(() =>
+        {
+            foreach (var t in db.AllTransactions())
+            {
+                if (t.CategorySource == ValueSource.User || t.CategoryId != Categories.Transfers || linked.Contains(t.Id) || !WithPeople(t.RawLabel)) continue;
+                t.CategoryId = t.Amount < 0 ? Categories.OtherExpense : Categories.OtherIncome;
+                t.CategorySource = ValueSource.Keyword;
+                db.UpdateTransaction(t);
+                changed++;
+            }
+        });
+        return changed;
+    }
 
     /// <summary>The pairings found replace the previous ones: only the operations whose other half changed are written.</summary>
     private static void WriteLinks(Database db, List<(Transaction Out, Transaction In)> pairs)

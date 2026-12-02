@@ -1788,3 +1788,27 @@ real app with `tools/e2e/perf.mjs`.
 - Integration 1180/1180, 2 skipped. New: an insurance premium beside a transfer of the same amount.
 - 0 compiler warnings.
 - End-to-end: 273/273 (WebView2, Debug build). New: the money held on every page, its warning, its accounts, euros, the eye.
+
+## December 2nd, 2026 - Money sent to people is spent, money received from them earned - Commit 65
+
+### Fixed
+- Money sent to another person or received from one was a transfer, so it counted neither as an expense nor as an
+  income. This covers Interac e-Transfers, transfers to another client of the bank, Zelle, Venmo, Cash App, Lydia,
+  Paylib, Wero, Twint, Bizum, Swish, MobilePay, Vipps, Satispay and Blik.
+  - It is now an expense ("Other expenses") when sent and an income ("Other income") when received.
+  - It stays a transfer only when it is half of a movement between the person's own imported accounts.
+  - A category set by hand stays as it is.
+  - Other bank transfers without such wording stay transfers.
+- The exchange rates were checked every hour while the app was open, although they are downloaded at most once a day.
+  They are now checked at start and then at each new day.
+- The rules are applied again once to every saved operation (rules version 9).
+
+### Checked
+- On a copy of real data: 33 transfers to people became expenses and 9 from people became incomes. The one Interac
+  transfer between the person's own accounts stays a transfer.
+- On a copy of real data, through the real app off-screen: the three central banks were downloaded by themselves at
+  start, with no action. The US Federal Reserve's newest day is November 23: its own file marks the later days "ND".
+- Unit 5450/5450. Integration 1210/1210, 2 skipped. New: money sent to or received from a person, and kept as a
+  transfer between own accounts or when set by hand; the wordings recognised. Five tests now expect a transfer to a
+  person to count as an expense or an income. Page 60/60. 0 compiler warnings.
+- End-to-end: 273/273 (WebView2, Debug build).
