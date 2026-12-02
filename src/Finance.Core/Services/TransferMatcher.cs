@@ -244,7 +244,8 @@ public static class TransferMatcher
     /// <summary>
     /// Two opposite amounts on two accounts are one movement when a credit card or a savings account is involved
     /// (North America), or a savings account (France), or when the wording already says it is a transfer, or names a
-    /// transfer service (money put on or taken from a Wise or Revolut account).
+    /// transfer service (money put on or taken from a Wise or Revolut account). A recognised purchase or income (an
+    /// insurance premium, a salary) is never half of one, even beside a transfer of the same amount.
     /// </summary>
     private static bool Related(Transaction o, Transaction i, Dictionary<long, Account> accounts, Dictionary<long, string?> service)
     {
@@ -254,7 +255,7 @@ public static class TransferMatcher
         // a movement (card payment, transfer, investment), except between savings and another own account.
         if (a == AccountKind.CreditCard && !IsMovement(o)) return false;
         if (b == AccountKind.CreditCard && !IsMovement(i)) return false;
-        if (IsMovement(o) || IsMovement(i)) return true;
+        if (IsMovement(o) || IsMovement(i)) return !IsSpendingOrIncome(o) && !IsSpendingOrIncome(i);
         if (service[o.Id] is not null || service[i.Id] is not null) return ThroughService(o, i, accounts, service);
         return (a == AccountKind.Savings || b == AccountKind.Savings) && !IsSpendingOrIncome(o) && !IsSpendingOrIncome(i);
     }

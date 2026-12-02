@@ -141,7 +141,9 @@ public sealed class Classifier
         { category = builtIn.CategoryId; categorySource = ValueSource.BuiltIn; }
 
         // The bank's own category, when its export has one, is more reliable than any guess from the label.
-        if (category is null && BankCategories.Map(bankCategory, amount) is { } fromBank) { category = fromBank; categorySource = ValueSource.Bank; }
+        // A transfer heading only says how money came back: a reversal or a refund sent by transfer is still a refund.
+        if (category is null && BankCategories.Map(bankCategory, amount) is { } fromBank && !(fromBank == Categories.Transfers && facts.Keyword(amount) == "refunds"))
+        { category = fromBank; categorySource = ValueSource.Bank; }
 
         var keyword = facts.Keyword(amount);
         // Bank movements have no shop behind them: give them a plain name rather than leftover label words.
@@ -230,7 +232,8 @@ public sealed class Classifier
         // deferred-debit card is settled by one monthly debit of its statement.
         if (system == BankingSystem.France) { if (Has(DeferredCardWords)) return Movement.CardPayment; }
         else if (Has(CardPaymentWords) || bank is "PAIEMENT CARTE DE CREDIT" or "CREDIT CARD PAYMENT" or "CREDIT CARD PAYMENTS") return Movement.CardPayment;
-        if (Has(FeeWords)) return Movement.None;
+        // A fee the bank files as a fee ("Service Virement INTERAC" under "Frais") is a fee, whatever transfer it was for.
+        if (Has(FeeWords) || BankCategories.Map(bankCategory ?? "", -1) == "fees") return Movement.None;
         if (Has(BillPaymentWords)) return Movement.BillPayment;
         if (Has(AccountTransferWords)) return Movement.AccountTransfer;
         if (Has(system == BankingSystem.France ? InvestmentWordsFrance : InvestmentWordsNorthAmerica)) return Movement.Investment;
@@ -347,7 +350,8 @@ public sealed class Classifier
         "CCB", "RRQ", "QPP", "CPP", "OAS", "RETRAITE", "CHOMAGE", "ASSURANCE EMPLOI", "EMPLOYMENT INSURANCE", "POLE EMPLOI", "FRANCE TRAVAIL", "CPAM",
         "RECEIVER GENERAL", "RECEVEUR GENERAL", "GOUV", "GOVT",
     ];
-    private static readonly string[] RefundWords = ["REMBOURSEMENT", "REFUND", "RETOUR", "AVOIR", "RETURN"];
+    // A reversal ("Renversement TFE debit") is the bank handing back a payment that did not go through.
+    private static readonly string[] RefundWords = ["REMBOURSEMENT", "REFUND", "RETOUR", "AVOIR", "RETURN", "RENVERSEMENT", "CONTREPASSATION", "REVERSAL", "REVERSED", "STORNO"];
 
     /// <summary>
     /// The wording (or the bank's category) names income that is not a salary: interest, a dividend, a benefit, a

@@ -59,6 +59,22 @@ public class ClassifierTests
     [InlineData("Paiement de facture", -500.0, "Investissements", "investments")]
     [InlineData("Paiement des interets", 3.17, "Revenu d'interets", "otherincome")]
     [InlineData("Loyer Exemple", -1500.0, "Hypotheque et loyer", "housing")]
+    [InlineData("Service Virement INTERAC", -1.25, "Frais", "fees")]
+    [InlineData("Compagnie Exemple", -389.54, "Avion", "travel")]
+    [InlineData("Cagnotte Exemple", -165.74, "Cadeaux et dons", "gifts")]
+    [InlineData("Clinique Exemple", -40.00, "Docteur", "health")]
+    [InlineData("Station Exemple", -30.07, "Carburant et essence", "car")]
+    [InlineData("Gym Exemple", -67.84, "Salle d'entrainement", "health")]
+    [InlineData("Assureur Exemple", 120.00, "Assurance maladie", "refunds")]
+    [InlineData("Airline Sample", -389.54, "Air travel", "travel")]
+    [InlineData("Fundraiser Sample", -165.74, "Gifts and donations", "gifts")]
+    [InlineData("Clinic Sample", -40.00, "Doctor", "health")]
+    [InlineData("Station Sample", -30.07, "Gas and fuel", "car")]
+    [InlineData("Gym Sample", -67.84, "Gym", "health")]
+    [InlineData("Insurer Sample", 120.00, "Health insurance", "refunds")]
+    [InlineData("Renversement TFE debit", 1410.00, "Transfert", "refunds")]
+    [InlineData("PAYMENT REVERSAL", 1410.00, "Transfer", "refunds")]
+    [InlineData("Contrepassation prelevement", 61.33, "Virement", "refunds")]
     public void Classify_CategoryGivenByTheBank_ReturnsTheMatchingCategory(string label, double amount, string bankCategory, string category)
     {
         var result = NorthAmerica.Classify(label, (decimal)amount, bankCategory);

@@ -29,6 +29,7 @@ const CalendarPage = lazy(() => import('./pages/CalendarPage').then((m) => ({ de
 const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })))
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 import { FindBar } from './components/FindBar'
+import { HeldTotal } from './components/HeldTotal'
 const LogsPage = lazy(() => import('./pages/LogsPage').then((m) => ({ default: m.LogsPage })))
 
 const nav: { page: Page; label: string; icon: React.ReactNode; active: React.ReactNode }[] = [
@@ -168,7 +169,9 @@ function Shell() {
     <Box sx={{ height: '100vh', display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
       {/* macOS and Linux: the system's own title bar and edges. */}
       {!info.nativeFrame && <ResizeEdges maximized={maximized} />}
-      {!info.nativeFrame && <TitleBar maximized={maximized} />}
+      {/* The money held, at the top right on every page: in the title bar, or in a row of its own under the system's title bar. */}
+      {!info.nativeFrame && <TitleBar maximized={maximized}><HeldTotal /></TitleBar>}
+      {info.nativeFrame && <Box sx={{ height: 40, flex: '0 0 40px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', pr: 1 }}><HeldTotal /></Box>}
       <Box sx={{ flex: 1, display: 'flex', minHeight: 0 }}>
         <Box component="nav" sx={{ width: 88, flex: '0 0 88px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1.5, pt: 1.5, pb: 2 }}>
           {nav.map((n) => (

@@ -1590,6 +1590,49 @@ try {
   }
 
   {
+    // The money held: at the top right of the window on every page, the engine's total in the display currency, with a
+    // warning whose hover names every issue; the breakdown of the accounts on the total's hover.
+    const digits = (x) => x.replace(/\D/g, '')
+    const heldShown = `(() => { const e = document.querySelector('[data-money-held]'); const t = document.querySelector('[data-money-held-total]'); if (!e || !t) return null; const r = e.getBoundingClientRect(); return { top: r.top, right: r.right, width: innerWidth, total: t.innerText.trim(), warning: !!document.querySelector('[data-money-held-warning]') } })()`
+    const pages = []
+    for (const page of ['Statements', 'Analytics', 'Calendar', 'Import', 'Settings']) {
+      await p.clickText(page, { selector: 'nav button' })
+      await sleep(700)
+      pages.push(await p.eval(heldShown))
+    }
+    const held = await p.engine('accounts.held')
+    check('the money held: at the top right of every page', pages.every((x) => x && x.top < 40 && x.right > x.width - 220), JSON.stringify(pages))
+    check('the money held: the total of every imported account', pages.every((x) => digits(x.total) === digits(Math.abs(held.total).toFixed(2))) && held.accounts.length > 0, `${pages[0]?.total} ${held.total} ${held.currency}`)
+    check('the money held: a warning when it is not exact', pages.every((x) => x.warning === held.issues.length > 0), `${held.issues.length} issues`)
+    const at = async (selector) => { const r = await p.eval(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } })()`); for (const [dx, dy] of [[-2, -2], [0, 0], [1, 1]]) { await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: r.x + dx, y: r.y + dy }); await sleep(150) } }
+    if (held.issues.length > 0) {
+      await at('[data-money-held-warning]')
+      await p.waitFor(`!!document.querySelector('[data-money-held-issues]')`, 5000, 'the issues on hover')
+      const issues = await p.eval(`document.querySelectorAll('[data-money-held-issue]').length`)
+      check('the money held: the warning names every issue on hover', issues === held.issues.length, `${issues} of ${held.issues.length}`)
+      await shot(p, '24m-money-held-issues.png')
+    }
+    await at('[data-money-held-total]')
+    await p.waitFor(`!!document.querySelector('[data-money-held-accounts]')`, 5000, 'the accounts on hover')
+    const lines = await p.eval(`document.querySelectorAll('[data-money-held-accounts] > div').length`)
+    check('the money held: its accounts on hover', lines === held.accounts.length, `${lines} of ${held.accounts.length}`)
+    await shot(p, '24m-money-held-accounts.png')
+    await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 300 })
+    // In euros: the same accounts converted.
+    await p.engine('settings.set', { key: 'currency', value: 'EUR' })
+    await reload(p)
+    await p.waitFor(`document.querySelector('[data-money-held-total]')?.innerText.includes('€') === true`, 20000, 'the total in euros')
+    const heldEur = await p.engine('accounts.held')
+    const eurShown = await p.eval(`document.querySelector('[data-money-held-total]').innerText.trim()`)
+    check('the money held: in the display currency', heldEur.currency === 'EUR' && digits(eurShown) === digits(Math.abs(heldEur.total).toFixed(2)) && heldEur.total !== held.total, `${eurShown} ${heldEur.total}`)
+    await p.engine('settings.set', { key: 'currency', value: 'CAD' })
+    await reload(p)
+    await p.waitFor(`document.querySelector('nav') !== null && !!document.querySelector('[data-money-held-total]')`, 20000, 'reloaded')
+    await p.clickText('Analytics', { selector: 'nav button' })
+    await sleep(800)
+  }
+
+  {
     // The eye of the menu: every amount of the page (totals, operations, charts, salary) reads as dots, and comes back.
     const amountsOnPage = `(() => { const texts = [document.querySelector('main').innerText, ...[...document.querySelectorAll('main svg text, main svg title')].map((t) => t.textContent)].join(' '); return { money: (texts.match(/[$€£]\\s?\\d|\\d%/g) ?? []).length, dots: (texts.match(/•••••/g) ?? []).length } })()`
     const eye = await p.eval(`(() => { const e = document.querySelector('nav [data-hide-amounts]'); const c = document.querySelector('nav [data-global-currency]'); const r = e.getBoundingClientRect(); const q = c.getBoundingClientRect(); return { label: e.getAttribute('aria-label'), next: e.nextElementSibling === c, size: [r.width, r.height], currency: [q.width, q.height], above: r.bottom <= q.top + 0.5 } })()`)
@@ -1641,6 +1684,8 @@ try {
     const hiddenCalendar = await p.eval(amountsOnPage)
     check('the eye: no amount left on the calendar', hiddenCalendar.money === 0 && hiddenCalendar.dots > 0, JSON.stringify(hiddenCalendar))
     await shot(p, '24k-amounts-hidden-calendar.png')
+    const heldHidden = await p.eval(`document.querySelector('[data-money-held-total]').innerText`)
+    check('the eye: the money held reads as dots', heldHidden.includes('•••••') && !/\d/.test(heldHidden), heldHidden)
     check('the eye: kept for the next start', (await p.engine('app.init')).settings.hideAmounts === 'true')
     await p.click('nav [data-hide-amounts]')
     await p.waitFor(`document.querySelector('nav [data-hide-amounts]').getAttribute('aria-pressed') === 'false'`, 5000, 'amounts shown')

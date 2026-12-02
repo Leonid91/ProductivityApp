@@ -207,6 +207,9 @@ internal static class Api
 
         // ------------------------------------------------------------ accounts & statements
         b.Register("accounts.list", _ => s.Db.Accounts());
+        // The money held now (top of the window), in the display currency, with what keeps it from being exact.
+        b.Register("accounts.held", _ => MoneyHeld.Compute(s.Db.Accounts(), s.Db.Statements(), s.Db.AllTransactions(), s.Setting("currency"),
+            DateOnly.FromDateTime(DateTime.Today), (amount, from, to, day) => s.Rates.Convert(amount, from, to, day)?.Amount));
         b.Register("accounts.add", p =>
         {
             // An account added by hand, at one of the person's banks (Settings > Bank Configuration).

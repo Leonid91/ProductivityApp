@@ -54,7 +54,8 @@ export function useMaximized(initial: boolean) {
   return maximized
 }
 
-export function TitleBar({ maximized }: { maximized: boolean }) {
+/** The title bar; children: drawn at its right, before the window buttons (the money held). */
+export function TitleBar({ maximized, children }: { maximized: boolean; children?: React.ReactNode }) {
   const { info } = useApp()
   const last = useRef(0)
 
@@ -82,6 +83,7 @@ export function TitleBar({ maximized }: { maximized: boolean }) {
         <Typography variant="body2" sx={{ fontWeight: 600, letterSpacing: '-0.005em' }}>Finances</Typography>
       </Box>
       <Box sx={{ flex: 1 }} />
+      {children}
       <Box sx={{ display: 'flex', height: '100%' }}>
         <CaptionButton kind="min" onClick={() => void api.window.minimize()} />
         <CaptionButton kind="max" maximized={maximized} onClick={() => void api.window.toggleMaximize()} />

@@ -1736,3 +1736,55 @@ real app with `tools/e2e/perf.mjs`.
   Saturday their newest rates are those of Friday November 27 (European Central Bank, Bank of Canada) and of Friday
   November 20 for the US Federal Reserve, whose weekly release of Monday November 23 stops there (checked on each
   bank's own file).
+
+## December 2nd, 2026 - The money held, at the top right of every page - Commit 64
+
+### Added
+- The money held now, at the top right of the window on every page (in the title bar; under it where the system draws
+  the window's frame): every imported account on the last day its data covers, in the display currency, hidden by
+  the eye like every other amount. Hovering it lists each account with that day and its amount.
+- How each account's balance is found:
+  - from its latest balance printed by the bank (the closing balance of a statement, or the opening balance of a
+    later one), with the operations after it added;
+  - a credit card's PDF statement prints what is owed, so it counts against the total;
+  - an account in another currency is converted at today's rate.
+- A yellow warning beside the total when it cannot be exact. On hover, a table with one row per problem, filled from
+  the problem's own data: Issue, Account, Amount, Dates, Operations, Waiting for (the accounts whose data stops too
+  early to show it). The kinds of issue, each with one short name:
+  - Starting balance unknown: no statement gives the account's balance.
+  - Statement does not add up.
+  - Days without a statement: more than a month.
+  - No exchange rate: the account is left out of the total.
+  - Card payment in transit: paid after the paying account's data stops; the total counts it as already paid.
+  - From an account not imported / To a card not imported.
+  - Savings not imported: money put into savings or investments that are not imported, net of what came back.
+  An ordinary payment, a purchase or money sent to someone is never a warning: only movements whose other side
+  should be in the person's own accounts are.
+- `accounts.held` in the engine (src/Finance.Core/Services/MoneyHeld.cs).
+
+### Fixed
+- A payment the bank refused and handed back ("Renversement TFE debit", "Reversal", "Contrepassation", "Storno") was
+  read as a transfer, so the refused payment counted as spent while the money that came back counted for nothing. It
+  is now a refund.
+- The bank's fee for an Interac transfer ("Service Virement INTERAC", filed under "Frais" by the bank) was read as a
+  transfer: it is now a fee.
+- A recognised purchase or income (an insurance premium, a salary) could be paired as half of a transfer with
+  another operation of the same amount a few days apart: it never is now.
+- Bank headings that were not read now go to their categories, in both languages of the bank's exports:
+  - Car & fuel: "Carburant et essence", "Gas and fuel".
+  - Health: "Docteur", "Médecin", "Salle d'entraînement", "Doctor", "Physician", "Gym", "Fitness".
+  - Travel: "Avion", "Air travel", "Airfare", "Flights".
+  - Gifts & donations: "Cadeaux et dons", "Gifts and donations".
+  - Insurance: "Assurance maladie", "Health insurance". Money coming back from it is a refund.
+- The rules are applied again once to every saved operation (rules version 8).
+
+### Checked
+- On a copy of real data, through the real app off-screen:
+  - the total and its warning on every page, the account list on hover, the eye, euros;
+  - the total equals the bank's own balances plus the card's operations;
+  - every month's earnings and expenses equal a calculation made separately from the bank's raw files, to the cent.
+- Unit 5450/5450. New: the money held, 38 cases, including ten years of invented operations on four accounts; the
+  reversals; the Interac fee; the new headings in both languages.
+- Integration 1180/1180, 2 skipped. New: an insurance premium beside a transfer of the same amount.
+- 0 compiler warnings.
+- End-to-end: 273/273 (WebView2, Debug build). New: the money held on every page, its warning, its accounts, euros, the eye.

@@ -75,7 +75,7 @@ internal sealed class AppServices : IDisposable
     };
 
     /// <summary>Raised whenever classification rules change, so existing operations are classified again at start.</summary>
-    private const string RulesVersion = "7";
+    private const string RulesVersion = "8";
 
     public AppServices(string dataDir, string started = "")
     {

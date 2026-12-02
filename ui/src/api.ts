@@ -279,6 +279,13 @@ export interface TaxEstimate { perHour: number; perDay: number; perTwoWeeks: num
 
 export interface PeriodIndex { months: MonthEntry[]; years: number[]; currencies: string[]; first: string | null; last: string | null }
 
+/** An account in the money held: its balance on the last day its data covers (asOf), converted (null: no rate). */
+export interface HeldAccount { id: number; name: string; kind: AccountKind; currency: string; balance: number; asOf: string; converted: number | null; fromStatement: boolean }
+export type HeldIssueKind = 'openingUnknown' | 'notVerified' | 'gap' | 'noRate' | 'inTransit' | 'accountNotImported' | 'cardNotImported' | 'heldElsewhere'
+/** What keeps the total from being exact; amount in the display currency; others: accounts that may hold the other half. */
+export interface HeldIssue { kind: HeldIssueKind; accountId: number | null; name: string; amount: number; from: string | null; to: string | null; operations: number; others: number[] }
+/** inTransit: card payments counted as moved already (the accounts plus it make the total). */
+export interface MoneyHeld { currency: string; total: number; inTransit: number; accounts: HeldAccount[]; issues: HeldIssue[] }
 export interface Account { id: number; name: string; currency: string; kind: AccountKind; bank: string | null; last4: string | null; bankId: number | null; system: BankingSystem }
 
 export interface TemplateColumn { role: ColumnRole; left: number; right: number }
@@ -482,6 +489,8 @@ export const api = {
   },
   accounts: {
     list: () => invoke<Account[]>('accounts.list'),
+    /** The money held now, in the display currency (top of the window). */
+    held: () => invoke<MoneyHeld>('accounts.held'),
     add: (a: { bankId: number; name: string; kind: AccountKind; currency: string }) => invoke<Account>('accounts.add', a),
     /** bankId 0: no bank. */
     update: (a: Account, change: { name?: string; kind?: AccountKind; currency?: string; bankId?: number }) =>
