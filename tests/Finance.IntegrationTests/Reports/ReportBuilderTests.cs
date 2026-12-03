@@ -97,6 +97,69 @@ public sealed class ReportBuilderTests : IDisposable
     }
 
     [Fact]
+    public async Task Build_Statements_TitlesEachTableWithItsRowsAndItsTotal()
+    {
+        var parts = new ReportBuilder.Parts(Summary: false, Statements: true, Analytics: false, Transfers: false);
+
+        var text = await TextOf(ReportBuilder.Build(March(), "dd MMMM yyyy", Made, new ReportBuilder.Options(), parts));
+
+        // Sobeys under its title, the electricity with the recurring payments, the salary in the income table, each table
+        // with its total (the transfer to savings in the fourth). (Figures in aligned digits are not read
+        // back by the app's reader: the titles and the wording of their totals are.)
+        Assert.Matches(@"Non-recurring expenses .*Sobeys .*Recurring payments & subscriptions .*Hydro One .*Income .*Example Corp", text);
+        Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(text, "Total this month").Count);
+    }
+
+    [Fact]
+    public async Task Build_Analytics_DrawsIncomeAndExpensesSideBySideAndTheExpensesOfEachCategoryOverTime()
+    {
+        var parts = new ReportBuilder.Parts(Summary: false, Statements: false, Analytics: true, Transfers: false);
+
+        var text = await TextOf(ReportBuilder.Build(March(), "dd MMMM yyyy", Made, new ReportBuilder.Options(), parts));
+
+        Assert.Contains("Income and expenses per day", text);
+        Assert.Contains("Expenses per category, per day", text);
+        Assert.Matches(@"Expenses per category, per day .*Five largest together .*Housing .*Groceries .*Every expense", text);
+    }
+
+    [Fact]
+    public void CategoryLines_AYear_OnePointAMonthForEachOfTheFiveLargestAndTheirTotal()
+    {
+        using var store = new TestStore();
+        var account = store.AddAccount("Chequing");
+        string[] categories = ["groceries", "housing", "transport", "restaurants", "health", "shopping"];
+        for (var i = 0; i < categories.Length; i++) store.Enter(account, $"2026-0{i + 1}-10", -(100m - i * 10), "Shop " + i, categories[i]);
+        var year = store.Summarize(new(2026, 1, 1), new(2026, 12, 31), Granularity.Year);
+
+        var lines = SvgCharts.CategoryLines(year, year.ByTopCategory, topLevel: true);
+
+        Assert.Equal("month", lines.Unit);
+        Assert.Equal(12, lines.Labels.Length);
+        Assert.Equal(6, lines.Lines.Count);
+        Assert.Equal(100 + 90 + 80 + 70 + 60, lines.Lines[0].Values.Sum(), 6);
+        Assert.Equal(100, lines.Lines[1].Values[0], 6);
+        Assert.DoesNotContain(lines.Lines, l => l.Values.Sum() == 50);
+    }
+
+    [Fact]
+    public async Task Build_YearsOfOperations_EveryRowAndEveryBrandInThePdf()
+    {
+        using var store = new TestStore();
+        var account = store.AddAccount("Chequing");
+        // 300 expenses at 150 brands over three years: more rows and more brands than any page holds.
+        for (var i = 0; i < 300; i++)
+            store.Enter(account, new DateOnly(2023, 1, 1).AddDays(i * 3).ToString("yyyy-MM-dd"), -(10m + i), $"Brand {i % 150:000}", "shopping");
+        var report = store.Summaries.Report(new(2023, 1, 1), new(2025, 12, 31), Granularity.Range, "CAD", new ExchangeRates(store.Db));
+
+        var pdf = ReportBuilder.Build(report, "dd MMMM yyyy", Made, new ReportBuilder.Options(BrandPieShowAll: true));
+        var text = await TextOf(pdf);
+
+        // Each brand twice in the tables (no row cut between two pages, none lost), then once in the legend of the brand pie.
+        Assert.Equal(450, System.Text.RegularExpressions.Regex.Matches(text, @"\bBrand \d{3}\b").Count);
+        Assert.All(Enumerable.Range(0, 150), i => Assert.Contains($"Brand {i:000}", text));
+    }
+
+    [Fact]
     public void Build_NoViewChosen_Throws() =>
         Assert.Throws<ArgumentException>(() => ReportBuilder.Build(March(), "dd MMMM yyyy", Made, new ReportBuilder.Options(), new ReportBuilder.Parts(false, false, false, false)));
 }

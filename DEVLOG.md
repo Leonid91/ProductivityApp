@@ -1812,3 +1812,42 @@ real app with `tools/e2e/perf.mjs`.
   transfer between own accounts or when set by hand; the wordings recognised. Five tests now expect a transfer to a
   person to count as an expense or an income. Page 60/60. 0 compiler warnings.
 - End-to-end: 273/273 (WebView2, Debug build).
+
+## December 3rd, 2026 - The PDF report holds what the screen shows - Commit 66
+
+### Added
+- The PDF report now has the two charts it lacked from Analytics:
+  - "Income and expenses per day / month / year": the income and the expenses side by side, as on the screen. The
+    report used to draw the expenses alone.
+  - "Expenses per category, per day / month": the five largest categories and their total, as the screen first draws
+    them, with each line's amount and the total of every expense.
+- Every table of the report has a title, how many rows it holds and its total, as on the screen. The first table is
+  now titled "Non-recurring expenses" and gives what it spends. Beyond a month, the recurring payments and the income
+  also say what they come to a month ("about ... a month").
+
+### Fixed
+- A row of a table could be cut between two pages: its date on one page, the rest on the next.
+  - In the transfers table the date ran onto two lines ("14 September" then "2022").
+  - The description and the names of the accounts were cut after a few letters.
+  - Now the date stays on one line, the names run onto a second line when long, and a row is never cut.
+- A table's title could stay alone at the bottom of a page, its rows on the next: it now starts on the next page.
+- A pie listing every brand (the setting "Show all data in Expenses per brand pie chart") of years of operations was
+  longer than a page. Its legend now goes on over the next pages.
+- In the drawing of the transfers over time, the amount written beside a transfer could cover the years or months at
+  the top. This happened on the screen and in the PDF. These labels are now never covered.
+- The title of the period, in large letters, was repeated at the top of every page. It is now on the first page only;
+  the footer of every page names the period.
+
+### Checked
+- On a copy of real data, through the real app off-screen: "All time" exported with the four parts, then every figure
+  compared with a calculation made separately from the database.
+  - Every year, the earnings and the expenses match to the cent.
+  - The amounts of the expense category pie, the brand pie and the income pie match.
+  - Each table holds every operation: 989 non-recurring expenses, 139 recurring payments, 200 incomes and 414
+    transfers.
+  - The money moved inside the bank, sent outside and received from outside matches, as does each account's net.
+- Unit 5450/5450. Integration 1218/1218, 2 skipped. New: each table titled with its rows and total; the two new
+  charts; the lines of the five largest categories month by month; three years of operations at 150 brands, every row
+  and every brand in the PDF. UI 60/60. 0 compiler warnings.
+- End-to-end: 273/273 (WebView2, Debug build). One check now also asks that no amount covers the time labels of the
+  transfers over time.

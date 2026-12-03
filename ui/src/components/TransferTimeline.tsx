@@ -225,7 +225,11 @@ export function layoutTimeline(t: Timeline, text: (e: TimelineEvent) => [string,
     return best
   }
   const chips = new Map<number, Chip>()
-  const taken: Rect[] = []
+  // The labels of the time axis are never covered by a label.
+  const taken: Rect[] = ticks(t, xs, busy).map((k) => {
+    const w = Math.max(k.top.length, k.bottom.length) * 7 + 8
+    return { x: k.x - w / 2, y: 2, w, h: 34 }
+  })
   for (const p of [...placed].sort((a, b) => b.e.amount - a.e.amount || a.i - b.i)) {
     if (chips.size >= MAX_LABELS) break
     const c = chipOf(p, false, taken)

@@ -207,8 +207,9 @@ public static class ReportBuilder
                     row.RelativeItem().Text("FINANCES · PERIOD REPORT").FontSize(7.5f).LetterSpacing(0.08f).SemiBold().FontColor(Palette.InkMuted);
                     row.AutoItem().Text($"Generated {generatedAt.ToString("dd MMMM yyyy", Formatting.English)}").FontSize(7.5f).FontColor(Palette.InkMuted);
                 });
-                col.Item().PaddingTop(6).Text(title).FontSize(17).SemiBold();
-                col.Item().PaddingTop(2).Text(subtitle).FontSize(8.5f).FontColor(Palette.InkSecondary);
+                // The title in full on the first page only: the footer of every page names the period.
+                col.Item().ShowOnce().PaddingTop(6).Text(title).FontSize(17).SemiBold();
+                col.Item().ShowOnce().PaddingTop(2).Text(subtitle).FontSize(8.5f).FontColor(Palette.InkSecondary);
             });
 
             page.Content().Column(col =>
@@ -252,26 +253,42 @@ public static class ReportBuilder
         });
         if (tables)
         {
-                col.Item().Element(c => OperationsTable(c, main, s, dateFormat, "No other operations in this period."));
-                if (recurringOut.Count > 0)
-                    col.Item().Element(c => Section(c, "Recurring payments & subscriptions", s.RecurringExpenses, s, Palette.NegativeSoft,
-                        x => OperationsTable(x, recurringOut, s, dateFormat, "", frequency: true)));
-                if (income.Count > 0)
-                    col.Item().Element(c => Section(c, "Income", s.Earnings, s, Palette.PositiveSoft,
-                        x => OperationsTable(x, income, s, dateFormat, "", frequency: true)));
-                if (o.Transfers is "separate" or "table" && s.Movements.Count > 0)
-                    col.Item().Element(c => Section(c, "Transfers, card payments & investments", s.Movements.Sum(m => m.Amount), s, Palette.Surface,
-                        x => MovementsTable(x, s.Movements, s, dateFormat)));
+            // As on the screen: what the non-recurring table spends (transfers listed with it are not spending), and
+            // beyond a month what the recurring payments and the income come to a month.
+            var mainSpent = main.Where(t => t.Amount < 0 && !IsMove(t)).Sum(t => -t.Amount);
+            var months = Math.Max(1, (int)Math.Round((DateOnly.ParseExact(s.To, "yyyy-MM-dd").DayNumber - DateOnly.ParseExact(s.From, "yyyy-MM-dd").DayNumber) / 30.44, MidpointRounding.AwayFromZero));
+            string? Monthly(decimal v) => s.Granularity == Granularity.Month ? null : $"about {Formatting.Money(decimal.Round(v / months, 2), s.Currency)} a month";
+            col.Item().EnsureSpace(SectionStart).Element(c => Section(c, "Non-recurring expenses", main.Count, mainSpent, null, s, Palette.NegativeSoft,
+                x => OperationsTable(x, main, s, dateFormat, "No other spending in this period.")));
+            if (recurringOut.Count > 0)
+                col.Item().EnsureSpace(SectionStart).Element(c => Section(c, "Recurring payments & subscriptions", recurringOut.Count, s.RecurringExpenses, Monthly(s.RecurringExpenses), s, Palette.NegativeSoft,
+                    x => OperationsTable(x, recurringOut, s, dateFormat, "", frequency: true)));
+            if (income.Count > 0)
+                col.Item().EnsureSpace(SectionStart).Element(c => Section(c, "Income", income.Count, s.Earnings, Monthly(s.Earnings), s, Palette.PositiveSoft,
+                    x => OperationsTable(x, income, s, dateFormat, "", frequency: true)));
+            if (o.Transfers is "separate" or "table" && s.Movements.Count > 0)
+                col.Item().EnsureSpace(SectionStart).Element(c => Section(c, "Transfers, card payments & investments", s.Movements.Count, s.Movements.Sum(m => m.Amount), null, s, Palette.Surface,
+                    x => MovementsTable(x, s.Movements, s, dateFormat)));
         }
         if (!charts) return;
-                var byCategory = o.TopLevelCategories ? s.ByTopCategory : s.ByCategory;
-                col.Item().ShowEntire().Element(c => PieBlock(c, "Expenses per category", o.PieShowAll ? byCategory : SummaryService.FoldPie(byCategory), s.Currency));
-                col.Item().ShowEntire().Element(c => PieBlock(c, "Expenses per brand", o.BrandPieShowAll ? s.ByBrand : s.BrandPie, s.Currency));
-                col.Item().ShowEntire().Element(c => PieBlock(c, "Recurring payments & subscriptions",
-                    o.PieShowAll ? s.RecurringExpensePie : SummaryService.FoldPie(s.RecurringExpensePie), s.Currency, "No recurring payments in this period."));
-                col.Item().ShowEntire().Element(c => PieBlock(c, "Income", o.PieShowAll ? s.IncomePie : SummaryService.FoldPie(s.IncomePie), s.Currency, "No income in this period."));
-                col.Item().ShowEntire().Element(c => PieBlock(c, "Tags", o.PieShowAll ? s.TagPie : SummaryService.FoldPie(s.TagPie), s.Currency, "No tagged expenses in this period."));
-                col.Item().ShowEntire().Element(c => SeriesBlock(c, s));
+        var byCategory = o.TopLevelCategories ? s.ByTopCategory : s.ByCategory;
+        Pie(col, "Expenses per category", o.PieShowAll ? byCategory : SummaryService.FoldPie(byCategory), s.Currency);
+        Pie(col, "Expenses per brand", o.BrandPieShowAll ? s.ByBrand : s.BrandPie, s.Currency);
+        Pie(col, "Recurring payments & subscriptions", o.PieShowAll ? s.RecurringExpensePie : SummaryService.FoldPie(s.RecurringExpensePie), s.Currency, "No recurring payments in this period.");
+        Pie(col, "Income", o.PieShowAll ? s.IncomePie : SummaryService.FoldPie(s.IncomePie), s.Currency, "No income in this period.");
+        Pie(col, "Tags", o.PieShowAll ? s.TagPie : SummaryService.FoldPie(s.TagPie), s.Currency, "No tagged expenses in this period.");
+        col.Item().ShowEntire().Element(c => SeriesBlock(c, s));
+        col.Item().ShowEntire().Element(c => LinesBlock(c, s, byCategory, o.TopLevelCategories));
+    }
+
+    /// <summary>
+    /// A pie and its legend: kept on one page, unless its legend is longer than a page (every brand of years of
+    /// operations): then it starts on a new page when little room is left, and its legend goes on over the next.
+    /// </summary>
+    private static void Pie(ColumnDescriptor col, string title, List<Slice> slices, string currency, string empty = "No expenses in this period.")
+    {
+        if (slices.Count <= 40) col.Item().ShowEntire().Element(c => PieBlock(c, title, slices, currency, empty));
+        else col.Item().EnsureSpace(260).Element(c => PieBlock(c, title, slices, currency, empty));
     }
 
     /// <summary>How the global figures were converted: the source of the rates, the method, and every bank's currency before and after.</summary>
@@ -311,18 +328,29 @@ public static class ReportBuilder
 
     private static string Day(string iso, string dateFormat) => Formatting.FormatDate(DateOnly.ParseExact(iso, "yyyy-MM-dd"), dateFormat);
 
-    /// <summary>A titled table with its total in the corner.</summary>
-    private static void Section(IContainer container, string title, decimal total, PeriodSummary s, string tint, Action<IContainer> body)
+    /// <summary>The room a table needs to start on a page (its title, its header and a few rows): else it starts on the next.</summary>
+    private const int SectionStart = 120;
+
+    /// <summary>A titled table (with how many rows it holds) and its total in the corner, what it comes to a month below it when given.</summary>
+    private static void Section(IContainer container, string title, int count, decimal total, string? monthly, PeriodSummary s, string tint, Action<IContainer> body)
     {
         container.Column(col =>
         {
             col.Item().PaddingBottom(4).Row(r =>
             {
-                r.RelativeItem().Text(title).SemiBold().FontSize(10.5f);
+                r.RelativeItem().AlignBottom().Text(t =>
+                {
+                    t.Span(title).SemiBold().FontSize(10.5f);
+                    t.Span($"   {count.ToString("N0", Formatting.English)}").FontSize(9).FontColor(Palette.InkMuted).EnableFontFeature("tnum");
+                });
                 var per = s.Granularity == Granularity.Month ? "this month" : s.Granularity == Granularity.Year ? "this year" : "over the period";
-                // The total sits on a faint tint: red for payments, green for income.
-                r.AutoItem().Background(tint).CornerRadius(5).PaddingHorizontal(7).PaddingVertical(3)
-                    .Text($"Total {per}: {Formatting.Money(total, s.Currency)}").SemiBold().FontSize(9).EnableFontFeature("tnum");
+                r.AutoItem().Column(c =>
+                {
+                    // The total sits on a faint tint: red for payments, green for income.
+                    c.Item().AlignRight().Background(tint).CornerRadius(5).PaddingHorizontal(7).PaddingVertical(3)
+                        .Text($"Total {per}: {Formatting.Money(total, s.Currency)}").SemiBold().FontSize(9).EnableFontFeature("tnum");
+                    if (monthly is not null) c.Item().PaddingTop(2).AlignRight().Text(monthly).FontSize(7.5f).FontColor(Palette.InkMuted).EnableFontFeature("tnum");
+                });
             });
             col.Item().Element(body);
         });
@@ -364,7 +392,8 @@ public static class ReportBuilder
             }
             foreach (var t in rows)
             {
-                IContainer Cell(IContainer c) => c.BorderBottom(0.5f).BorderColor(Palette.Hairline).PaddingVertical(4).PaddingHorizontal(4);
+                // A row is never cut between two pages.
+                IContainer Cell(IContainer c) => c.ShowEntire().BorderBottom(0.5f).BorderColor(Palette.Hairline).PaddingVertical(4).PaddingHorizontal(4);
                 var cat = Categories.Get(t.CategoryId);
                 var transfer = cat.Kind == CategoryKind.Transfer;
                 table.Cell().Element(Cell).Text(Day(t.Date, dateFormat)).EnableFontFeature("tnum");
@@ -386,13 +415,14 @@ public static class ReportBuilder
         {
             table.ColumnsDefinition(c =>
             {
-                c.ConstantColumn(80);
-                c.ConstantColumn(96);
-                c.RelativeColumn(0.9f);
-                c.RelativeColumn(0.8f);
-                c.RelativeColumn(1.45f);
-                c.RelativeColumn(0.6f);
-                c.ConstantColumn(66);
+                // The date on one line; the names of the accounts on two when they are long.
+                c.ConstantColumn(88);
+                c.ConstantColumn(92);
+                c.RelativeColumn(1f);
+                c.RelativeColumn(1f);
+                c.RelativeColumn(1.2f);
+                c.RelativeColumn(0.5f);
+                c.ConstantColumn(70);
             });
             table.Header(h =>
             {
@@ -407,12 +437,13 @@ public static class ReportBuilder
             });
             foreach (var m in rows)
             {
-                IContainer Cell(IContainer c) => c.BorderBottom(0.5f).BorderColor(Palette.Hairline).PaddingVertical(4).PaddingHorizontal(4);
-                table.Cell().Element(Cell).Text(Day(m.Date, dateFormat)).EnableFontFeature("tnum").FontSize(8f);
-                table.Cell().Element(Cell).Text(Categories.Get(m.CategoryId).Name).FontSize(8f).FontColor(Palette.InkSecondary).ClampLines(1);
-                table.Cell().Element(Cell).Text(m.Label).FontSize(8f).ClampLines(1);
-                table.Cell().Element(Cell).Text(m.From).FontSize(8f).SemiBold().FontColor(m.FromOutside ? Palette.OutsideInk : Palette.Ink).ClampLines(1);
-                table.Cell().Element(Cell).Text("→ " + m.To).FontSize(8f).SemiBold().FontColor(m.ToOutside ? Palette.OutsideInk : Palette.Ink).ClampLines(1);
+                // A row is never cut between two pages.
+                IContainer Cell(IContainer c) => c.ShowEntire().BorderBottom(0.5f).BorderColor(Palette.Hairline).PaddingVertical(4).PaddingHorizontal(4);
+                table.Cell().Element(Cell).Text(Day(m.Date, dateFormat)).EnableFontFeature("tnum").FontSize(8f).ClampLines(1);
+                table.Cell().Element(Cell).Text(Categories.Get(m.CategoryId).Name).FontSize(8f).FontColor(Palette.InkSecondary).ClampLines(2);
+                table.Cell().Element(Cell).Text(m.Label).FontSize(8f).ClampLines(2);
+                table.Cell().Element(Cell).Text(m.From).FontSize(8f).SemiBold().FontColor(m.FromOutside ? Palette.OutsideInk : Palette.Ink).ClampLines(2);
+                table.Cell().Element(Cell).Text("→ " + m.To).FontSize(8f).SemiBold().FontColor(m.ToOutside ? Palette.OutsideInk : Palette.Ink).ClampLines(2);
                 table.Cell().Element(Cell).Text(TagText(byId.GetValueOrDefault(m.EditId)?.Tags, s)).FontSize(8f).FontColor(Palette.InkSecondary).ClampLines(1);
                 table.Cell().Element(Cell).AlignRight().Text(Formatting.Money(m.Amount, currency)).EnableFontFeature("tnum").FontSize(8f);
             }
@@ -503,13 +534,58 @@ public static class ReportBuilder
         });
     }
 
+    /// <summary>A small square of a colour and its name (and amount), as in a chart's legend.</summary>
+    private static void Key(TextDescriptor t, string color, string label, string? amount = null)
+    {
+        // A name and its amount stay on one line (non-breaking spaces).
+        t.Span("■ ").FontColor(color).FontSize(9);
+        t.Span(label.Replace(' ', ' ')).FontColor(Palette.InkSecondary);
+        if (amount is not null) t.Span(" " + amount).FontColor(Palette.Ink).EnableFontFeature("tnum");
+        t.Span("      ");
+    }
+
+    /// <summary>The income and the expenses of each day, month or year, side by side (as on the screen).</summary>
     private static void SeriesBlock(IContainer container, PeriodSummary s)
     {
-        var title = s.SeriesUnit == "month" ? "Expenses per month" : "Expenses per day";
         container.Border(0.6f).BorderColor(Palette.Hairline).CornerRadius(8).Padding(12).Column(col =>
         {
-            col.Item().Text(title).SemiBold().FontSize(10);
-            col.Item().PaddingTop(8).Height(150).Svg(size => SvgCharts.Bars(s.Series, size.Width, size.Height, s.Currency));
+            col.Item().Text($"Income and expenses per {s.SeriesUnit}").SemiBold().FontSize(10);
+            col.Item().PaddingTop(4).Text(t =>
+            {
+                t.DefaultTextStyle(x => x.FontSize(7.5f));
+                Key(t, Palette.Positive, "Income");
+                Key(t, Palette.Negative, "Expenses");
+            });
+            col.Item().PaddingTop(6).Height(150).Svg(size => SvgCharts.Bars(s.Series, size.Width, size.Height, s.Currency));
+        });
+    }
+
+    /// <summary>
+    /// The expenses of each category over the period, one point a day (within a month) or a month, as the screen draws
+    /// them at first: the five largest categories and their total. The legend gives every line's amount and the total of
+    /// every expense.
+    /// </summary>
+    private static void LinesBlock(IContainer container, PeriodSummary s, List<Slice> categories, bool topLevel)
+    {
+        var lines = SvgCharts.CategoryLines(s, categories, topLevel);
+        container.Border(0.6f).BorderColor(Palette.Hairline).CornerRadius(8).Padding(12).Column(col =>
+        {
+            col.Item().Text($"Expenses per category, per {lines.Unit}").SemiBold().FontSize(10);
+            if (categories.Count == 0)
+            {
+                col.Item().PaddingTop(10).Text("No expenses in this period.").FontColor(Palette.InkMuted);
+                return;
+            }
+            col.Item().PaddingTop(4).Text(t =>
+            {
+                t.DefaultTextStyle(x => x.FontSize(7.5f).LineHeight(1.5f));
+                Key(t, Palette.Ink, "Five largest together", Formatting.Money(categories.Take(5).Sum(c => c.Amount), s.Currency));
+                for (var i = 0; i < Math.Min(5, categories.Count); i++)
+                    Key(t, SvgCharts.SliceColor(i, categories[i].Key), categories[i].Label, Formatting.Money(categories[i].Amount, s.Currency));
+                t.Span("Every expense ").FontColor(Palette.InkSecondary);
+                t.Span(Formatting.Money(categories.Sum(c => c.Amount), s.Currency)).EnableFontFeature("tnum");
+            });
+            col.Item().PaddingTop(6).Height(170).Svg(size => SvgCharts.Lines(lines, size.Width, size.Height, s.Currency));
         });
     }
 

@@ -47,13 +47,13 @@ public static class SvgCharts
         return sb.ToString();
     }
 
-    /// <summary>Bars of expenses, one per day, month or year, with a hairline grid and a few axis labels.</summary>
+    /// <summary>The income and the expenses of each day, month or year side by side, with a hairline grid and a few axis labels.</summary>
     public static string Bars(IReadOnlyList<Bar> bars, double width, double height, string currency)
     {
         const double left = 52, bottom = 18, top = 6, right = 4;
         var sb = new StringBuilder();
         sb.Append($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{F(width)}\" height=\"{F(height)}\" viewBox=\"0 0 {F(width)} {F(height)}\" font-family=\"Inter\">");
-        var max = bars.Count == 0 ? 0 : (double)bars.Max(b => b.Expenses);
+        var max = bars.Count == 0 ? 0 : (double)bars.Max(b => Math.Max(b.Expenses, b.Earnings));
         var niceMax = NiceCeiling(max);
         var plotW = width - left - right;
         var plotH = height - top - bottom;
@@ -67,24 +67,101 @@ public static class SvgCharts
         if (bars.Count > 0)
         {
             var band = plotW / bars.Count;
-            var barW = Math.Max(1.5, Math.Min(band * 0.62, 26));
+            // Two bars a day, month or year: the income, then the expenses.
+            var barW = Math.Max(0.8, Math.Min(band * 0.36, 13));
             // Every day of a month is labelled, 1 to the last; longer series keep about twelve labels.
             var labelEvery = bars.Count <= 31 ? 1 : (int)Math.Ceiling(bars.Count / 12.0);
             for (var i = 0; i < bars.Count; i++)
             {
-                var x = left + band * i + (band - barW) / 2;
-                var v = (double)bars[i].Expenses;
-                if (v > 0 && niceMax > 0)
+                var start = left + band * i + (band - barW * 2 - Math.Min(1, barW / 4)) / 2;
+                foreach (var (v, x, color) in new[] { ((double)bars[i].Earnings, start, Palette.Positive), ((double)bars[i].Expenses, start + barW + Math.Min(1, barW / 4), Palette.Negative) })
                 {
+                    if (v <= 0 || niceMax <= 0) continue;
                     var h = Math.Max(1, plotH * v / niceMax);
                     var y = top + plotH - h;
                     var rad = Math.Min(2, Math.Min(barW / 2, h));
-                    sb.Append($"<path d=\"M{F(x)} {F(top + plotH)} L{F(x)} {F(y + rad)} Q{F(x)} {F(y)} {F(x + rad)} {F(y)} L{F(x + barW - rad)} {F(y)} Q{F(x + barW)} {F(y)} {F(x + barW)} {F(y + rad)} L{F(x + barW)} {F(top + plotH)} Z\" fill=\"{Palette.Accent}\"/>");
+                    sb.Append($"<path d=\"M{F(x)} {F(top + plotH)} L{F(x)} {F(y + rad)} Q{F(x)} {F(y)} {F(x + rad)} {F(y)} L{F(x + barW - rad)} {F(y)} Q{F(x + barW)} {F(y)} {F(x + barW)} {F(y + rad)} L{F(x + barW)} {F(top + plotH)} Z\" fill=\"{color}\"/>");
                 }
                 var showLabel = labelEvery == 1 || i == 0 || (i + 1) % labelEvery == 0;
                 if (showLabel)
                     sb.Append($"<text x=\"{F(left + band * i + band / 2)}\" y=\"{F(height - 5)}\" font-size=\"7\" fill=\"{Palette.InkMuted}\" text-anchor=\"middle\">{Escape(bars[i].Label)}</text>");
             }
+        }
+        sb.Append("</svg>");
+        return sb.ToString();
+    }
+
+    /// <summary>A line of the chart of the expenses per category: its colour, its value at each point, how thick it is.</summary>
+    public sealed record Line(string Color, double[] Values, double Width);
+
+    /// <summary>The chart of the expenses per category: what a point stands for ("day" or "month"), the label of each point, the lines.</summary>
+    public sealed record LineSet(string Unit, string[] Labels, List<Line> Lines);
+
+    /// <summary>
+    /// The expenses of the five largest categories (<paramref name="categories"/>, largest first: the colours of the pie)
+    /// and of the five together, one point a day for a period within one month, else one a month (the screen's axis).
+    /// Nested categories count in their first-level one when <paramref name="topLevel"/>.
+    /// </summary>
+    public static LineSet CategoryLines(PeriodSummary s, IReadOnlyList<Slice> categories, bool topLevel)
+    {
+        var from = DateOnly.ParseExact(s.From, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var to = DateOnly.ParseExact(s.To, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var byDay = s.From[..7] == s.To[..7];
+        var points = new List<string>();
+        if (byDay) for (var d = from; d <= to; d = d.AddDays(1)) points.Add(d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        else for (var m = new DateOnly(from.Year, from.Month, 1); m <= to; m = m.AddMonths(1)) points.Add(m.ToString("yyyy-MM", CultureInfo.InvariantCulture));
+        var index = points.Select((p, i) => (p, i)).ToDictionary(x => x.p, x => x.i, StringComparer.Ordinal);
+        var top = categories.Take(5).Select(c => c.Key).ToList();
+        var values = top.ToDictionary(k => k, _ => new double[points.Count], StringComparer.Ordinal);
+        var together = new double[points.Count];
+        foreach (var t in s.Transactions)
+        {
+            // Expenses only, in the currency of the period (an operation without a rate for its day is outside every total).
+            if (t.Amount >= 0 || Model.Categories.IsTransfer(t.CategoryId) || t.Currency != s.Currency) continue;
+            var key = topLevel ? Model.Categories.Root(t.CategoryId).Id : t.CategoryId;
+            if (!values.TryGetValue(key, out var line) || !index.TryGetValue(byDay ? t.Date : t.Date[..7], out var i)) continue;
+            line[i] -= (double)t.Amount;
+            together[i] -= (double)t.Amount;
+        }
+        var years = s.From[..4] != s.To[..4];
+        var labels = points.Select(p => byDay ? int.Parse(p[8..], CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture)
+            : new DateOnly(int.Parse(p[..4], CultureInfo.InvariantCulture), int.Parse(p[5..7], CultureInfo.InvariantCulture), 1).ToString(years ? "MMM yyyy" : "MMM", Formatting.English)).ToArray();
+        var lines = new List<Line> { new(Palette.Ink, together, 2.2) };
+        lines.AddRange(top.Select((k, i) => new Line(SliceColor(i, k), values[k], 1.4)));
+        return new LineSet(byDay ? "day" : "month", labels, lines);
+    }
+
+    /// <summary>The lines of <see cref="CategoryLines"/> over a hairline grid, the first (the five together) drawn last, on top.</summary>
+    public static string Lines(LineSet set, double width, double height, string currency)
+    {
+        const double left = 52, bottom = 18, top = 6, right = 8;
+        var sb = new StringBuilder();
+        sb.Append($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{F(width)}\" height=\"{F(height)}\" viewBox=\"0 0 {F(width)} {F(height)}\" font-family=\"Inter\">");
+        var max = set.Lines.Count == 0 ? 0 : set.Lines.Max(l => l.Values.DefaultIfEmpty(0).Max());
+        var niceMax = NiceCeiling(max);
+        var plotW = width - left - right;
+        var plotH = height - top - bottom;
+        for (var i = 0; i <= 4; i++)
+        {
+            var v = niceMax * i / 4;
+            var y = top + plotH - plotH * i / 4;
+            sb.Append($"<line x1=\"{F(left)}\" x2=\"{F(width - right)}\" y1=\"{F(y)}\" y2=\"{F(y)}\" stroke=\"{(i == 0 ? "#d6d5d0" : "#eeede9")}\" stroke-width=\"0.5\"/>");
+            sb.Append($"<text x=\"{F(left - 6)}\" y=\"{F(y + 2.5)}\" font-size=\"7\" fill=\"{Palette.InkMuted}\" text-anchor=\"end\">{Escape(Formatting.Money(decimal.Round((decimal)v), currency).Replace(".00", ""))}</text>");
+        }
+        var n = set.Labels.Length;
+        double X(int i) => n == 1 ? left + plotW / 2 : left + plotW * i / (n - 1);
+        double Y(double v) => top + plotH - (niceMax > 0 ? plotH * v / niceMax : 0);
+        var every = n <= 31 ? 1 : (int)Math.Ceiling(n / 12.0);
+        for (var i = 0; i < n; i++)
+            if (every == 1 || i % every == 0)
+                sb.Append($"<text x=\"{F(X(i))}\" y=\"{F(height - 5)}\" font-size=\"7\" fill=\"{Palette.InkMuted}\" text-anchor=\"middle\">{Escape(set.Labels[i])}</text>");
+        foreach (var line in set.Lines.Skip(1).Append(set.Lines.FirstOrDefault()))
+        {
+            if (line is null || n == 0) continue;
+            sb.Append($"<polyline fill=\"none\" stroke=\"{line.Color}\" stroke-width=\"{F(line.Width)}\" stroke-linejoin=\"round\" stroke-linecap=\"round\" points=\"{string.Join(' ', line.Values.Select((v, i) => $"{F(X(i))},{F(Y(v))}"))}\"/>");
+            // A point on each month, as on the screen (a day each is too close together).
+            if (n <= 60 && set.Unit == "month")
+                for (var i = 0; i < n; i++) sb.Append($"<circle cx=\"{F(X(i))}\" cy=\"{F(Y(line.Values[i]))}\" r=\"{F(line.Width * 0.9)}\" fill=\"#ffffff\" stroke=\"{line.Color}\" stroke-width=\"0.9\"/>");
         }
         sb.Append("</svg>");
         return sb.ToString();
