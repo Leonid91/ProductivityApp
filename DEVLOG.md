@@ -1851,3 +1851,19 @@ real app with `tools/e2e/perf.mjs`.
   and every brand in the PDF. UI 60/60. 0 compiler warnings.
 - End-to-end: 273/273 (WebView2, Debug build). One check now also asks that no amount covers the time labels of the
   transfers over time.
+
+## December 3rd, 2026 - Yearly only when it comes back every year - Commit 67
+
+### Fixed
+- An amount met again at the same brand many months later was taken for a payment that comes back every year. It was
+  listed with the recurring payments as "yearly", even when the payments were a year and a half or two years apart.
+  Examples: two card payments of less than a dollar, 19 months apart; three transfers to people of about 50, in April
+  of one year, April of the next, then two years later. A payment or an income is now yearly only when each one comes
+  11 to 13 months after the one before. Otherwise it is not recurring.
+
+### Checked
+- On a copy of real data: no operation is yearly any more. The recurring payments of all time went down by 243.36:
+  the operations that only happened to have the same amount.
+- Unit 5450/5450. Integration 1224/1224, 2 skipped. New: the same amount each year is yearly; the same amount met
+  again a year and then two years later, or a year and a half later, is not recurring. 0 compiler warnings.
+- End-to-end: 273/273 (WebView2, Debug build).

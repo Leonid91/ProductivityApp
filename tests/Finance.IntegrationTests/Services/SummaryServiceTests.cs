@@ -238,6 +238,33 @@ public sealed class SummaryServiceTests : IDisposable
         Assert.Contains(recurring, b => b.Contains("Employeur", StringComparison.OrdinalIgnoreCase));
     }
 
+    [Fact]
+    public void Summarize_SameAmountEachYear_IsYearly()
+    {
+        var account = _store.AddAccount();
+        _store.Enter(account, "2024-03-15", -120m, "Annual Membership", "other");
+        _store.Enter(account, "2025-03-14", -120m, "Annual Membership", "other");
+        _store.Enter(account, "2026-04-02", -124m, "Annual Membership", "other");
+
+        var summary = _store.Summarize(D(2024, 1, 1), D(2026, 12, 31), Granularity.Range);
+
+        Assert.All(summary.Transactions, t => Assert.Equal("yearly", t.Recurring));
+    }
+
+    [Theory]
+    [InlineData("2023-04-03", "2024-04-05", "2026-08-31")]
+    [InlineData("2022-12-01", "2024-07-31", null)]
+    public void Summarize_SameAmountMetAgainMonthsOrYearsApart_IsNotRecurring(string first, string second, string? third)
+    {
+        // The same amount sent to people now and then (a year, then more than two years apart; or a year and a half).
+        var account = _store.AddAccount();
+        foreach (var day in new[] { first, second, third }.OfType<string>()) _store.Enter(account, day, -50m, "Interac e-Transfer", "other");
+
+        var summary = _store.Summarize(D(2022, 1, 1), D(2026, 12, 31), Granularity.Range);
+
+        Assert.All(summary.Transactions, t => Assert.Null(t.Recurring));
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(4)]

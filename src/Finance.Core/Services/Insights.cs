@@ -54,9 +54,17 @@ public static class RecurringDetector
                 if (!bill && (months.Any(m => m.Count() != 1) || Spread(series) > 1.06m)) continue;
                 if (perMonth > 2.5) continue;
                 var span = months.Max(m => m.Key) - months.Min(m => m.Key);
-                var frequency = months.Count >= 2 && span >= 11 * (months.Count - 1) ? "yearly"
-                    : perMonth >= 1.8 ? "twice a month"
-                    : "monthly";
+                string frequency;
+                if (span >= 11 * (months.Count - 1))
+                {
+                    // Months far apart: yearly only when each comes about a year after the one before (11 to 13 months).
+                    // The same amount met again at another time (a gift of 50 in April 2023, again in April 2024, then
+                    // in August 2026) is a coincidence, not a payment that comes back.
+                    var keys = months.Select(m => m.Key).Order().ToList();
+                    if (!keys.Zip(keys.Skip(1), (a, b) => b - a).All(gap => gap is >= 11 and <= 13)) continue;
+                    frequency = "yearly";
+                }
+                else frequency = perMonth >= 1.8 ? "twice a month" : "monthly";
                 foreach (var t in series) result[t.Id] = frequency;
             }
         }
