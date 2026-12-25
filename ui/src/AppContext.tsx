@@ -138,7 +138,14 @@ export function AppProvider({ info, children, onTheme }: { info: InitInfo; child
   useEffect(() => {
     const changed = lastSource.current !== settings.ratesSource
     lastSource.current = settings.ratesSource
-    const check = () => api.rates.ensure().then((r) => { if (r.updated) setDataVersion((v) => v + 1) }, () => undefined)
+    let again = 0
+    let stopped = false
+    const check = () => api.rates.ensure().then((r) => {
+      if (r.updated) setDataVersion((v) => v + 1)
+      // Not downloaded (no Internet, the bank's server down): tried again ten minutes later, until it is.
+      window.clearTimeout(again)
+      if (r.status.error && !stopped) again = window.setTimeout(() => void check(), 600_000)
+    }, () => undefined)
     if (changed) setDataVersion((v) => v + 1)
     else void check()
     // Then once a day, at the first minute of each new day while the app stays open.
@@ -149,7 +156,7 @@ export function AppProvider({ info, children, onTheme }: { info: InitInfo; child
       daily = window.setTimeout(() => { void check(); tomorrow() }, at.getTime() - Date.now())
     }
     tomorrow()
-    return () => clearTimeout(daily)
+    return () => { stopped = true; clearTimeout(daily); clearTimeout(again) }
   }, [settings.ratesSource])
 
   // Calendars of holidays: downloaded again every day too (checked at start and every hour); the periods and the

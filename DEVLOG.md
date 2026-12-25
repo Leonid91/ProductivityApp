@@ -1867,3 +1867,44 @@ real app with `tools/e2e/perf.mjs`.
 - Unit 5450/5450. Integration 1224/1224, 2 skipped. New: the same amount each year is yearly; the same amount met
   again a year and then two years later, or a year and a half later, is not recurring. 0 compiler warnings.
 - End-to-end: 273/273 (WebView2, Debug build).
+
+## December 25th, 2026 - Updates from the menu - Commit 68
+
+### Added
+- An "Update" button in the menu, right after Settings. It checks the latest published version and answers in a pop-up:
+  - "No update available", with the version in use.
+  - "New version available", from the version in use to the new one, with "Later" and "Update".
+  - Why the check failed, when there is no answer.
+- The app also checks by itself when it opens and once a day. A new version is proposed once. After "Later", a red dot
+  on the button marks it until it is installed.
+- "Update" downloads the version, closes the app and opens it again in the new version, with the data untouched. A
+  download can be cancelled.
+  - Windows: the program file is replaced, under its own name.
+  - macOS: ProductivityApp.app is replaced.
+  - Linux, from the archive: the app's files are replaced. Other files in the folder are left alone.
+  - Linux, from the .deb package: the system installs the new package and asks for the password.
+- Safety of an update:
+  - Every version is signed. A file that was changed, or signed by someone else, is refused.
+  - The new version has to run on the computer before the app closes.
+  - Except for the .deb package: when the new version does not start, the one before is put back, with its data.
+- tools/Package writes release/latest.json, the file the installed apps read. It gives each published version a new number
+  by itself (project and README.md), removes the files of the version before and copies the Windows program to publish/.
+  The private signing key stays outside the repository, in ~/.productivityapp/update-signing-key.pem.
+
+### Fixed
+- A download of exchange rates or holidays whose server stopped sending midway never ended, and its refresh stayed busy.
+  It now gives up after 60 seconds without data. A slow server that still sends is waited for.
+- After a failed download at start (no Internet, a bank's server down), the exchange rates waited for the next day. They
+  are now asked for again every ten minutes until they come.
+
+### Checked
+- Real updates through the app off-screen, from 0.2.0 to a made-up 98.0.0, on a stand-in server:
+  - The single Windows program: 7/7, open again in the new version in 7 seconds.
+  - A folder of files, as the Linux archive (portable build, on Windows): 7/7, 11 seconds.
+  - Both runs include a version that does not run (nothing changes) and one that stops as it starts (the one before is
+    back, with its data).
+- Not run on a real Mac or Linux computer: replacing the .app, the Linux archive, and the .deb with its password window.
+- The files of release/ match the size and SHA-256 of latest.json.
+- With no Internet, the rates were asked for again by themselves (delay shortened for the check).
+- Unit 5528/5528. Integration 1280/1280, 2 skipped. Page 60/60. 0 compiler warnings.
+- End-to-end: 280/280 (WebView2, Debug build).

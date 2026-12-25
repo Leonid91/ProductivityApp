@@ -14,16 +14,22 @@ export async function launch(exe, args, port) {
   const child = spawn(exe, [...args, '--cdp-port', String(port)], { stdio: 'ignore', detached: false, env })
   let exited = null
   child.on('exit', (code) => { exited = code })
+  try { return await attach(port, 120, null, child, () => { if (exited !== null) throw new Error(`The app stopped at launch (exit code ${exited}).`) }) }
+  catch (e) { child.kill(); throw e }
+}
+
+/** Drives an app already started on this port; not: the page driven before (the app was started again by itself). */
+export async function attach(port, tries, not = null, child = null, stopped = () => {}) {
   let target
-  for (let i = 0; i < 120 && !target; i++) {
+  for (let i = 0; i < tries && !target; i++) {
     await sleep(500)
-    if (exited !== null) throw new Error(`The app stopped at launch (exit code ${exited}).`)
+    stopped()
     try {
       const list = await (await fetch(`http://127.0.0.1:${port}/json`)).json()
-      target = list.find((t) => t.type === 'page' && (t.url.startsWith('https://finances.localhost') || t.url.startsWith('http://app.localhost')))
+      target = list.find((t) => t.type === 'page' && t.id !== not && (t.url.startsWith('https://finances.localhost') || t.url.startsWith('http://app.localhost')))
     } catch { /* not up yet */ }
   }
-  if (!target) { child.kill(); throw new Error('The app did not start.') }
+  if (!target) throw new Error('The app did not start.')
   const ws = new WebSocket(target.webSocketDebuggerUrl)
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject })
   let id = 0
@@ -41,7 +47,10 @@ export async function launch(exe, args, port) {
       consoleErrors.push(msg.params.args.map((a) => a.value ?? a.description).join(' '))
     }
   }
+  // The app closed: nothing waits any more for an answer of its page.
+  ws.onclose = () => { for (const { reject } of pending.values()) reject(new Error('The app closed.')); pending.clear() }
   const send = (method, params = {}) => new Promise((resolve, reject) => {
+    if (ws.readyState !== WebSocket.OPEN) { reject(new Error('The app closed.')); return }
     const n = ++id
     pending.set(n, { resolve, reject })
     ws.send(JSON.stringify({ id: n, method, params }))
@@ -51,6 +60,7 @@ export async function launch(exe, args, port) {
 
   const page = {
     child,
+    target: target.id,
     consoleErrors,
     send,
     async eval(expression) {
@@ -138,7 +148,7 @@ export async function launch(exe, args, port) {
     async close() {
       try { await page.engine('window.close') } catch { /* already closing */ }
       await sleep(800)
-      try { child.kill() } catch { /* gone */ }
+      try { child?.kill() } catch { /* gone */ }
       ws.close()
     },
   }

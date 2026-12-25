@@ -316,7 +316,8 @@ public sealed class ExchangeRates(Database db, Func<string?>? sourceSetting = nu
                 throw new RatesFileException(response.StatusCode == HttpStatusCode.NotFound
                     ? "Nothing at this address (404): check it."
                     : $"The address answered with an error ({(int)response.StatusCode} {response.ReasonPhrase}).");
-            var bytes = await ReadLimited(response, ct).ConfigureAwait(false);
+            var bytes = await DownloadBody.ReadAsync(response, MaxDownloadBytes, ct).ConfigureAwait(false)
+                ?? throw new RatesFileException("The file at this address is too large to be a file of exchange rates.");
             var (series, currency) = Parse(bytes, CentralBank.Find(source.Format));
             if (source.Base != currency)
             {
@@ -351,21 +352,6 @@ public sealed class ExchangeRates(Database db, Func<string?>? sourceSetting = nu
         }
         Reload();
         return Status(Find(source.Id) ?? source);
-    }
-
-    private static async Task<byte[]> ReadLimited(HttpResponseMessage response, CancellationToken ct)
-    {
-        if (response.Content.Headers.ContentLength > MaxDownloadBytes) throw new RatesFileException("The file at this address is too large to be a file of exchange rates.");
-        await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        using var copy = new MemoryStream();
-        var buffer = new byte[81920];
-        int read;
-        while ((read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
-        {
-            if (copy.Length + read > MaxDownloadBytes) throw new RatesFileException("The file at this address is too large to be a file of exchange rates.");
-            copy.Write(buffer, 0, read);
-        }
-        return copy.ToArray();
     }
 
     /// <summary>

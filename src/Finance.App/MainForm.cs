@@ -293,7 +293,7 @@ internal sealed class MainForm : Form, IAppWindow
             // Its browser ended while the window is open: a new one, the interface loaded again (after this event).
             if (!_closing && !IsDisposed) BeginInvoke(() => RestartBrowser(why));
         };
-        Api.Register(_bridge, _services, this, nonClientRegions, nativeFrame: false);
+        Api.Register(_bridge, _services, this, _options, nonClientRegions, nativeFrame: false);
 
         if (_options.Capture is not null)
         {

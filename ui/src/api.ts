@@ -58,9 +58,15 @@ export interface InitInfo {
   dataFolder: string
   /** The log file (it can be moved). */
   logFile: string
+  /** The update that has just ended (given once): the version before it, or why it failed. */
+  update: { from: string | null; failed: string | null } | null
   /** The first launch of this build: what the interface drew is written to its first-launch log. */
   firstLaunch: boolean
 }
+
+/** The latest published version of the app beside the one in use; size: of its download, in bytes. */
+export interface UpdateStatus { current: string; latest: string; available: boolean; size: number }
+export interface UpdateProgress { stage: 'download' | 'install'; received: number; total: number }
 
 export interface Slice { key: string; label: string; amount: number; share: number }
 export interface Bar { key: string; label: string; expenses: number; earnings: number; moved: number; cardPaid: number; invested: number }
@@ -389,6 +395,12 @@ export interface LogEntry { n: number; time: string; level: 'debug' | 'info' | '
 export const api = {
   init: () => invoke<InitInfo>('app.init'),
   ready: () => invoke<null>('app.ready'),
+  updates: {
+    check: () => invoke<UpdateStatus>('updates.check'),
+    /** Downloads and installs the latest version (event updates.progress), then the app closes and opens again; false when cancelled. */
+    install: () => invoke<{ installed: boolean }>('updates.install'),
+    cancel: () => invoke<null>('updates.cancel'),
+  },
   drawn: (what: Record<string, unknown>) => invoke<null>('app.drawn', what),
   window: {
     minimize: () => invoke<null>('window.minimize'),

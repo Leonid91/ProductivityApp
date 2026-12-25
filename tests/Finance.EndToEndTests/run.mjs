@@ -4,11 +4,11 @@
 //
 //   node tests/Finance.EndToEndTests/run.mjs <ProductivityApp.exe> <samples folder> <output folder>
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 // E2E_BROWSER=webkit: the interface in WebKit (Safari's engine, as in the macOS and Linux windows), see webkit.mjs.
 const { launch, sleep } = await import(process.env.E2E_BROWSER === 'webkit' ? '../Finance.AppDriver/webkit.mjs' : '../Finance.AppDriver/cdp.mjs')
 
-const [exe, samples, out] = process.argv.slice(2)
+const [exe, samples, out] = process.argv.slice(2).map((path) => resolve(path))
 if (!exe || !samples || !out) { console.error('usage: run.mjs <exe> <samples> <out>'); process.exit(2) }
 const data = join(out, 'data')
 const reports = join(out, 'reports')
@@ -114,6 +114,10 @@ const timelineChecks = async (p, sec, t, label) => {
 // The first-launch log of this run, written here instead of the user's own one.
 const firstLaunchLog = join(out, 'first-launch.txt')
 process.env.PRODUCTIVITYAPP_FIRST_LAUNCH_LOG = firstLaunchLog
+// The versions published, as this run says (never the real ones): the one in use first.
+const { updateServer } = await import('../Finance.AppDriver/updateServer.mjs')
+const updates = await updateServer(join(out, 'update-key.pem'))
+Object.assign(process.env, updates.env)
 const p = await launch(exe, ['--offscreen', '--data-dir', data, '--size', '1440x920'], 9333)
 // Text read the way it shows on the screen: the banks and tables of a period away from the screen are drawn only when
 // they come near (content-visibility: auto), and the browser gives no text (innerText) for what it has not drawn. The
@@ -148,6 +152,47 @@ try {
   await sleep(600)
   await shot(p, '01-empty.png')
   check('empty state shown', (await text(p)).includes('No operations yet'))
+
+  // ---- the menu's Update button, under Settings
+  const menu = await p.eval(`[...document.querySelectorAll('nav button')].map((b) => b.innerText.trim()).filter(Boolean)`)
+  check('Update comes right after Settings in the menu', menu.at(-2) === 'Settings' && menu.at(-1) === 'Update', menu.join(', '))
+  const inUse = (await p.engine('app.init')).version
+  const dialog = (kind) => p.waitFor(`document.querySelector('[data-update-dialog="${kind}"]')?.innerText`, 15000, 'update pop-up: ' + kind)
+  const closed = () => p.waitFor(`document.querySelector('[data-update-dialog]') === null`, 10000, 'update pop-up closed')
+  const askUpdate = () => p.clickText('Update', { selector: 'nav button' })
+  const answerWith = (label) => p.clickText(label, { selector: '[data-update-dialog] button' })
+  await askUpdate()
+  const none = await dialog('failed')
+  await answerWith('OK')
+  await closed()
+  check('no published version found: the pop-up says why', none.includes('Updates could not be checked') && none.includes('404'), none.replace(/\s+/g, ' '))
+  updates.publish(inUse, { 'windows-x64': new URL(import.meta.url).pathname.replace(/^\/(?=[A-Z]:)/, '') })
+  await askUpdate()
+  const same = await dialog('latest')
+  await shot(p, '01-update-none.png')
+  await answerWith('OK')
+  await closed()
+  check('the latest version in use: the pop-up says no update is available', same.includes('No update available') && same.includes(inUse), same.replace(/\s+/g, ' '))
+  updates.publish('99.0.0', { 'windows-x64': new URL(import.meta.url).pathname.replace(/^\/(?=[A-Z]:)/, '') })
+  await askUpdate()
+  const newer = await dialog('available')
+  await shot(p, '01-update-available.png')
+  check('a newer version: the pop-up gives both versions and asks', newer.includes('New version available') && newer.indexOf(inUse) >= 0 && newer.indexOf('99.0.0') > newer.indexOf(inUse)
+    && newer.includes('Later') && newer.includes('Update'), newer.replace(/\s+/g, ' '))
+  await answerWith('Later')
+  await closed()
+  const dotShown = () => p.eval(`(() => { const d = document.querySelector('nav .MuiBadge-dot'); return !!d && !d.classList.contains('MuiBadge-invisible') })()`)
+  check('after Later, the button is marked with a dot', await dotShown())
+  await reload(p)
+  await sleep(1500)
+  check('after Later, the same version is not proposed again by itself, the dot stays', await p.eval(`document.querySelector('[data-update-dialog]') === null`) && await dotShown())
+  updates.publish('99.0.1', { 'windows-x64': new URL(import.meta.url).pathname.replace(/^\/(?=[A-Z]:)/, '') })
+  await reload(p)
+  const byItself = await dialog('available')
+  check('the next version is proposed by itself when the app opens', byItself.includes('99.0.1'), byItself.replace(/\s+/g, ' '))
+  await answerWith('Later')
+  await closed()
+  updates.publish(inUse, { 'windows-x64': new URL(import.meta.url).pathname.replace(/^\/(?=[A-Z]:)/, '') })
 
   // ---- import through the in-app file browser
   await p.clickText('Import', { selector: 'nav button' })
@@ -987,7 +1032,7 @@ try {
   await p.clickText('Statements', { selector: 'nav button' })
   await sleep(600)
   const viewOrder = await p.eval(`[...document.querySelector('nav').querySelectorAll('button')].map(b => b.innerText.trim()).filter(Boolean).join()`)
-  check('the menu: Statements then Analytics first, no Periods and no Summary', viewOrder === 'Statements,Analytics,Calendar,Import,CAD,Settings', viewOrder)
+  check('the menu: Statements then Analytics first, no Periods and no Summary', viewOrder === 'Statements,Analytics,Calendar,Import,CAD,Settings,Update', viewOrder)
   check('no Statements and Analytics buttons in the page any more', await p.eval(`!document.querySelector('[data-period-view]')`))
   // The display currency: one button of the menu, just above the light / dark button and of its size; clicked, the
   // currencies drop down from it.
@@ -1191,7 +1236,7 @@ try {
   await p.mouseClick('[data-rates-link]')
   await p.waitFor(`document.querySelector('[data-rate-sources]') !== null`, 10000, 'sources table')
   await p.click('[data-rates-refresh]')
-  await p.waitFor(`!document.querySelector('[data-rates-refresh]').disabled`, 120000, 'every bank downloaded')
+  await p.waitFor(`!document.querySelector('[data-rates-refresh]').disabled`, 300000, 'every bank downloaded')
   await sleep(400)
   const ratesTable = () => p.eval(`(() => ({
     tab: [...document.querySelectorAll('main [role=group] button[aria-pressed=true]')].map(b => b.innerText),
@@ -2243,6 +2288,7 @@ try {
   try { await shot(p, '99-error.png') } catch { /* window gone */ }
 } finally {
   await p.close()
+  updates.close()
 }
 if (!failed) {
   // The first launch wrote each step, the interface's requests, what it drew, and its end.

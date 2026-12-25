@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { PlainStyles } from './plainStyles'
-import { Box, ButtonBase, CssBaseline, IconButton, Menu, MenuItem, ThemeProvider, Tooltip, Typography } from '@mui/material'
+import { Badge, Box, ButtonBase, CssBaseline, IconButton, Menu, MenuItem, ThemeProvider, Tooltip, Typography } from '@mui/material'
 import { alpha } from '@mui/material/styles'
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider'
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs'
@@ -18,6 +18,7 @@ import Visibility from '@mui/icons-material/VisibilityOutlined'
 import VisibilityOff from '@mui/icons-material/VisibilityOffOutlined'
 import Settings from '@mui/icons-material/SettingsRounded'
 import SettingsOutlined from '@mui/icons-material/SettingsOutlined'
+import SystemUpdate from '@mui/icons-material/SystemUpdateAltRounded'
 import { api, currencies, type InitInfo } from './api'
 import { AppProvider, useApp, type Page } from './AppContext'
 import { makeTheme } from './theme'
@@ -29,6 +30,7 @@ const CalendarPage = lazy(() => import('./pages/CalendarPage').then((m) => ({ de
 const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })))
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 import { FindBar } from './components/FindBar'
+import { UpdateDialog, useUpdate } from './components/UpdateDialog'
 import { HeldTotal } from './components/HeldTotal'
 const LogsPage = lazy(() => import('./pages/LogsPage').then((m) => ({ default: m.LogsPage })))
 
@@ -132,6 +134,7 @@ function Shell() {
   const { page, go, info, settings, setSetting, refreshAccounts, refreshBanks } = useApp()
   const dark = settings.theme === 'dark'
   const maximized = useMaximized(info.maximized)
+  const update = useUpdate()
   const scroller = useRef<HTMLDivElement>(null)
 
   // Another page starts at its top. Statements and Analytics show the same periods: the period read stays on the
@@ -173,7 +176,9 @@ function Shell() {
       {!info.nativeFrame && <TitleBar maximized={maximized}><HeldTotal /></TitleBar>}
       {info.nativeFrame && <Box sx={{ height: 40, flex: '0 0 40px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', pr: 1 }}><HeldTotal /></Box>}
       <Box sx={{ flex: 1, display: 'flex', minHeight: 0 }}>
-        <Box component="nav" sx={{ width: 88, flex: '0 0 88px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1.5, pt: 1.5, pb: 2 }}>
+        <Box component="nav" sx={{ width: 88, flex: '0 0 88px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1.5, pt: 1.5, pb: 2,
+          // The smallest window under a system title bar (macOS, Linux): closer together, so the last one is whole.
+          '@media (max-height: 660px)': { gap: 1 } }}>
           {nav.map((n) => (
             <RailItem key={n.page} label={n.label} icon={page === n.page ? n.active : n.icon} selected={page === n.page} onClick={() => go(n.page)} />
           ))}
@@ -187,6 +192,8 @@ function Shell() {
           </Tooltip>
           {/* The logs are opened from Settings: Settings stays marked while they are shown. */}
           <RailItem label="Settings" icon={page === 'settings' || page === 'logs' ? <Settings /> : <SettingsOutlined />} selected={page === 'settings' || page === 'logs'} onClick={() => go('settings')} />
+          {/* A dot marks it while a newer version is published. */}
+          <RailItem label="Update" icon={<Badge color="error" variant="dot" invisible={!update.available}><SystemUpdate /></Badge>} selected={false} onClick={update.ask} />
         </Box>
         <Box
           ref={scroller}
@@ -204,6 +211,7 @@ function Shell() {
         </Box>
       </Box>
       <FindBar />
+      <UpdateDialog update={update} />
     </Box>
   )
 }

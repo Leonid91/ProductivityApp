@@ -14,6 +14,8 @@ internal static class Program
             Console.Error.WriteLine(ex.Message);
             return 2;
         }
+        // A new version started to take the place of the app: no window, nothing opened (see Updating.Install).
+        if (options.InstallInto is not null) return Updating.Install(options);
         // The first launch of this build writes its own short log (first-launch.txt), the whole run long.
         FirstLaunchLog.Start(options, args, "WebView2");
         AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (FirstLaunchLog.Current is { Mirrored: false } first) first.Write("error: the app stopped: " + e.ExceptionObject, whole: true); };
@@ -45,6 +47,7 @@ internal static class Program
         using var services = new AppServices(options.DataDir, $"version: {typeof(Program).Assembly.GetName().Version}\nexe: {Environment.ProcessPath}\nprocessId: {Environment.ProcessId}\nargs: {string.Join(' ', args)}\ndataDir: {options.DataDir}\nos: {Environment.OSVersion}\nruntime: {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");
         if (FirstLaunchLog.Current is { } firstLaunch) { services.Logs.Mirror = firstLaunch.Mirror; firstLaunch.Mirrored = true; }
         _ = Task.Run(services.Warm);
+        Updating.CleanUp(options, services);
         Application.ThreadException += (_, e) => services.Log(e.Exception, "ui");
         AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception ex) services.Log(ex, "fatal"); };
         TaskScheduler.UnobservedTaskException += (_, e) => { services.Log(e.Exception, "task"); e.SetObserved(); };

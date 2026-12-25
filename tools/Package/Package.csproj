@@ -8,4 +8,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <!-- The update file is written by the code that reads it in the app. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Finance.Core\Finance.Core.csproj" />
+  </ItemGroup>
+
 </Project>

@@ -77,7 +77,7 @@ internal sealed class PhotinoHost : IAppWindow, IPage
         _window.RegisterMaximizedHandler((_, _) => { services.Logs.Info("window", "Maximized", $"Size: {_window.Size}"); Changed(); });
         _window.RegisterRestoredHandler((_, _) => { services.Logs.Info("window", "Restored", $"Location: {_window.Location}\nSize: {_window.Size}"); Changed(); });
         _window.RegisterWindowClosingHandler((_, _) => { Closing(); return false; });
-        Api.Register(_bridge, services, this, nonClientRegions: false, nativeFrame: true);
+        Api.Register(_bridge, services, this, options, nonClientRegions: false, nativeFrame: true);
     }
 
     /// <summary>Shows the window and returns when it is closed (on the thread that called it, the window's thread).</summary>

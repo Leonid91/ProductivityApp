@@ -365,17 +365,8 @@ public sealed class Holidays(Database db, Func<string?>? weekendSetting = null, 
             throw new HolidaysFileException(response.StatusCode == HttpStatusCode.NotFound
                 ? "Nothing at this address (404): check it."
                 : $"The address answered with an error ({(int)response.StatusCode} {response.ReasonPhrase}).");
-        if (response.Content.Headers.ContentLength > MaxDownloadBytes) throw new HolidaysFileException("The file at this address is too large to be a calendar of holidays.");
-        await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        using var copy = new MemoryStream();
-        var buffer = new byte[81920];
-        int read;
-        while ((read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
-        {
-            if (copy.Length + read > MaxDownloadBytes) throw new HolidaysFileException("The file at this address is too large to be a calendar of holidays.");
-            copy.Write(buffer, 0, read);
-        }
-        return copy.ToArray();
+        return await DownloadBody.ReadAsync(response, MaxDownloadBytes, ct).ConfigureAwait(false)
+            ?? throw new HolidaysFileException("The file at this address is too large to be a calendar of holidays.");
     }
 
     /// <summary>

@@ -4,6 +4,12 @@
 //   ProductivityApp-<version>-macos-intel.zip          ProductivityApp.app for Intel processors
 //   productivityapp_<version>_amd64.deb / _arm64.deb   Debian and Ubuntu packages (they bring WebKitGTK and Tesseract)
 //   ProductivityApp-<version>-linux-x64.tar.gz / -linux-arm64.tar.gz   the same files for other distributions
+//   latest.json                                        the update file the installed apps read: the version and its files, signed
+// The version: every published version has a number of its own. When the one of Finance.App.csproj is not above the last
+// committed latest.json's, it goes to the number after it (0.2.0 to 0.2.1), in the project and in README.md. The files of
+// other versions leave the folder, and the Windows program is also put in publish/.
+// latest.json is signed with the private key of ~/.productivityapp/update-signing-key.pem (or the file named by
+// PRODUCTIVITYAPP_SIGNING_KEY), whose public half is in UpdateKey.cs.
 // The interface must be built first (npm ci and npm run build in ui). Run from the repository root:
 //   dotnet run --project tools/Package -- [folder]
 using System.Diagnostics;
@@ -12,12 +18,17 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using ProductivityApp.Finance.Services;
 
 var root = Directory.GetCurrentDirectory();
 var appProject = Path.Combine(root, "src", "Finance.App", "Finance.App.csproj");
 if (!File.Exists(appProject)) { Console.Error.WriteLine("Run this from the repository root."); return 1; }
 var output = Path.GetFullPath(args.Length > 0 ? args[0] : Path.Combine(root, "release"));
-var version = Regex.Match(File.ReadAllText(appProject), "<Version>([^<]+)</Version>").Groups[1].Value;
+var signingKeyFile = Environment.GetEnvironmentVariable("PRODUCTIVITYAPP_SIGNING_KEY") is { Length: > 0 } named ? named
+    : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".productivityapp", "update-signing-key.pem");
+if (!File.Exists(signingKeyFile)) { Console.Error.WriteLine($"The key that signs the versions is missing: {signingKeyFile}"); return 1; }
+var signingKey = File.ReadAllText(signingKeyFile);
+var version = NextVersion();
 var work = Path.Combine(root, "publish", "release-work");
 if (Directory.Exists(work)) Directory.Delete(work, true);
 Directory.CreateDirectory(output);
@@ -40,9 +51,60 @@ foreach (var (rid, arch) in new[] { ("linux-x64", "amd64"), ("linux-arm64", "arm
     TarGz(dir, Path.Combine(output, $"ProductivityApp-{version}-{rid}.tar.gz"));
 }
 
+// The files of other versions, then the update file of this one.
+foreach (var f in Directory.EnumerateFiles(output).Where(f => Regex.IsMatch(Path.GetFileName(f), @"^productivityapp[-_]\d", RegexOptions.IgnoreCase)
+    && !Regex.IsMatch(Path.GetFileName(f), $@"^productivityapp[-_]{Regex.Escape(version)}[-_]", RegexOptions.IgnoreCase)).ToList()) File.Delete(f);
+var latest = new UpdateManifest
+{
+    Version = UpdateManifest.ParseVersion(version),
+    Files = new Dictionary<string, string>
+    {
+        ["windows-x64"] = $"ProductivityApp-{version}-windows-x64.exe",
+        ["macos-arm64"] = $"ProductivityApp-{version}-macos-apple-silicon.zip",
+        ["macos-x64"] = $"ProductivityApp-{version}-macos-intel.zip",
+        ["linux-x64"] = $"ProductivityApp-{version}-linux-x64.tar.gz",
+        ["linux-arm64"] = $"ProductivityApp-{version}-linux-arm64.tar.gz",
+        ["linux-x64-deb"] = $"productivityapp_{version}_amd64.deb",
+        ["linux-arm64-deb"] = $"productivityapp_{version}_arm64.deb",
+    }.ToDictionary(f => f.Key, f => Described(Path.Combine(output, f.Value))),
+}.Write(signingKey);
+// Read back as the installed apps do: a key other than the one they hold stops here.
+UpdateManifest.Read(Encoding.UTF8.GetBytes(latest), UpdateKey.Published);
+File.WriteAllText(Path.Combine(output, "latest.json"), latest);
+File.Copy(Path.Combine(win, "ProductivityApp.exe"), Path.Combine(root, "publish", "ProductivityApp.exe"), true);
+
 Directory.Delete(work, true);
 foreach (var f in Directory.EnumerateFiles(output).Order()) Console.WriteLine($"{Path.GetFileName(f),-52} {new FileInfo(f).Length / 1048576.0,7:0.0} MB");
 return 0;
+
+// The project's version, moved after the last committed one's when it is not above it (written in the project and README.md).
+string NextVersion()
+{
+    var project = File.ReadAllText(appProject);
+    var mine = UpdateManifest.ParseVersion(Regex.Match(project, "<Version>([^<]+)</Version>").Groups[1].Value);
+    var start = new ProcessStartInfo("git") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = root };
+    foreach (var a in new[] { "show", "HEAD:release/latest.json" }) start.ArgumentList.Add(a);
+    using var git = Process.Start(start)!;
+    var errors = git.StandardError.ReadToEndAsync();
+    var committed = git.StandardOutput.ReadToEnd();
+    git.WaitForExit();
+    // No update file committed yet: the project's own version is the first.
+    if (git.ExitCode == 0 && UpdateManifest.Read(Encoding.UTF8.GetBytes(committed), UpdateKey.Published).Version is var last && mine <= last)
+        mine = new Version(last.Major, last.Minor, last.Build + 1);
+    else if (git.ExitCode != 0) Console.WriteLine("No committed latest.json: " + errors.Result.Trim());
+    var text = mine.ToString(3);
+    File.WriteAllText(appProject, Regex.Replace(project, "<Version>[^<]+</Version>", $"<Version>{text}</Version>"), new UTF8Encoding(File.ReadAllBytes(appProject) is [0xEF, 0xBB, 0xBF, ..]));
+    var readme = Path.Combine(root, "README.md");
+    File.WriteAllText(readme, Regex.Replace(File.ReadAllText(readme), @"(?<=ProductivityApp-|productivityapp_)\d+\.\d+\.\d+(?=[-_])", text), new UTF8Encoding(File.ReadAllBytes(readme) is [0xEF, 0xBB, 0xBF, ..]));
+    Console.WriteLine("version " + text);
+    return text;
+}
+
+static UpdateFile Described(string path)
+{
+    using var file = File.OpenRead(path);
+    return new UpdateFile(Path.GetFileName(path), file.Length, Convert.ToHexStringLower(SHA256.HashData(file)));
+}
 
 string Publish(string framework, string? rid)
 {

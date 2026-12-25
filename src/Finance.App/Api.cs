@@ -11,11 +11,14 @@ namespace ProductivityApp.Host;
 /// <summary>Everything the interface can ask the engine. Each method takes and returns plain JSON.</summary>
 internal static class Api
 {
-    public static void Register(Bridge b, AppServices s, IAppWindow window, bool nonClientRegions, bool nativeFrame)
+    public static void Register(Bridge b, AppServices s, IAppWindow window, AppOptions options, bool nonClientRegions, bool nativeFrame)
     {
+        var updating = new Updating(options, s, window, (stage, received, total) => b.Emit("updates.progress", new { stage, received, total }));
         // ------------------------------------------------------------ app & window
         b.Register("app.init", _ => new
         {
+            // What an update that has just ended did, said once.
+            update = updating.News(),
             version = typeof(Api).Assembly.GetName().Version?.ToString(3),
             settings = s.Settings(),
             categories = CategoryList(),
@@ -31,7 +34,7 @@ internal static class Api
             logFile = s.Logs.FilePath,
             firstLaunch = FirstLaunchLog.Current is not null,
         });
-        b.Register("app.ready", _ => null);
+        b.Register("app.ready", _ => { updating.Started(); return null; });
         // First launch of a build: what the interface drew, a few seconds after it started (its first-launch log).
         b.Register("app.drawn", p => { FirstLaunchLog.Current?.Write("interface drawn: " + p.GetRawText()); return null; });
         b.Register("window.minimize", _ => { window.Minimize(); return null; });
@@ -48,6 +51,13 @@ internal static class Api
             if (key == "theme") window.ApplyTheme(s.Setting("theme") == "dark");
             return s.Settings();
         });
+
+        // ------------------------------------------------------------ updates of the app
+        // The latest published version, beside the one in use.
+        b.RegisterBackground("updates.check", async _ => await updating.CheckAsync());
+        // Downloads and installs it (updates.progress says how far it is), then the window closes and the new version opens.
+        b.RegisterBackground("updates.install", async _ => new { installed = await updating.InstallAsync() });
+        b.Register("updates.cancel", _ => { updating.Cancel(); return null; });
 
         // ------------------------------------------------------------ periods
         // Without a currency: every bank (the periods and the calendar); with one: only the operations in it.

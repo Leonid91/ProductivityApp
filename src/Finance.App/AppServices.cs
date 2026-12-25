@@ -23,13 +23,18 @@ internal sealed class AppServices : IDisposable
     /// <summary>The banks read by themselves (Settings > Information), a JSON file of the data folder the person can change.</summary>
     public SupportedBanks Supported { get; }
 
-    private const string DbFile = "finances.db";
+    public const string DbFile = "finances.db";
 
     /// <summary>Holds the folder the person moved the database to (the database cannot say where it is itself).</summary>
-    private string LocationFile => Path.Combine(DataDir, "database-location.txt");
+    private string LocationFile => LocationFileOf(DataDir);
+
+    private static string LocationFileOf(string dataDir) => Path.Combine(dataDir, "database-location.txt");
 
     /// <summary>Folder of the database: the data folder, or the one the person chose.</summary>
-    public string DbFolder => File.Exists(LocationFile) && File.ReadAllText(LocationFile).Trim() is { Length: > 0 } f && Directory.Exists(f) ? f : DataDir;
+    public string DbFolder => DbFolderOf(DataDir);
+
+    public static string DbFolderOf(string dataDir) =>
+        File.Exists(LocationFileOf(dataDir)) && File.ReadAllText(LocationFileOf(dataDir)).Trim() is { Length: > 0 } f && Directory.Exists(f) ? f : dataDir;
 
     public static readonly Dictionary<string, string> DefaultSettings = new()
     {
@@ -46,6 +51,8 @@ internal sealed class AppServices : IDisposable
         // Every amount of the pages hidden ("true"), by the eye of the menu.
         ["hideAmounts"] = "false",
         ["reportsFolder"] = "",
+        // The new version the person answered "Later" to: not proposed again by itself (the menu's Update button still does).
+        ["updateLater"] = "",
         // Transfers, card payments and investments: in their own folded table ("separate"), their own open table
         // ("table"), left out ("hidden"), or among the other operations ("inline").
         ["periodTransfers"] = "separate",
@@ -219,7 +226,9 @@ internal sealed class AppServices : IDisposable
             // The order the person gave the rows of a table: a list of row keys.
             case not null when key.StartsWith("order.", StringComparison.Ordinal) && (key.Length > 60 || value.Length > 200_000 || !IsStringList(value)):
                 throw new ArgumentException("Invalid row order.");
-            case "currency" or "ratesSource" or "dateFormat" or "theme" or "reportsFolder" or "window" or "periodTransfers" or "hideAmounts"
+            case "updateLater" when value.Length > 0 && !Version.TryParse(value, out _):
+                throw new ArgumentException("Unknown version.");
+            case "updateLater" or "currency" or "ratesSource" or "dateFormat" or "theme" or "reportsFolder" or "window" or "periodTransfers" or "hideAmounts"
                 or "calendarHideCardPayments" or "calendarHideTransfers" or "calendarHideInvestments" or "pieShowAllCategories" or "pieShowAllBrands" or "chartsTopLevel"
                 or "hoursPerWeek" or "grossSalary" or "grossSalaryCurrency" or "grossSalaryPer" or "calendarRates"
                 or "section.expense" or "section.income" or "section.transfer" or "weekendDays" or "calendarFirstDay":
