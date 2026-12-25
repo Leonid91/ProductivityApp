@@ -7,11 +7,13 @@ import { execSync } from 'node:child_process'
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { launch, sleep } from '../Finance.AppDriver/cdp.mjs'
+import { setUp } from '../Finance.AppDriver/setup.mjs'
 
 const [exe, big, out] = process.argv.slice(2)
 rmSync(out, { recursive: true, force: true })
 mkdirSync(out, { recursive: true })
 const p = await launch(exe, ['--offscreen', '--data-dir', join(out, 'data'), '--size', '1440x920'], 9334)
+await setUp(p)
 const results = {}
 const note = (k, v) => { results[k] = v; console.log(`${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`) }
 

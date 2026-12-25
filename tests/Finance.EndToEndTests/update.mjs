@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { launch, attach, sleep } from '../Finance.AppDriver/cdp.mjs'
+import { setUp } from '../Finance.AppDriver/setup.mjs'
 import { updateServer } from '../Finance.AppDriver/updateServer.mjs'
 
 const [oldBuild, newBuild, given, kind = 'file'] = process.argv.slice(2)
@@ -46,6 +47,7 @@ const ask = () => p.clickText('Update', { selector: 'nav button' })
 const reopened = async () => { p = await attach(port, 120, p.target); await ready() }
 const left = () => (folder ? readdirSync(app).filter((f) => f.includes('.update-')) : readdirSync(app).filter((f) => f !== 'My finances.exe'))
 try {
+  await setUp(p)
   await ready()
   const before = await version()
   await p.engine('settings.set', { key: 'currency', value: 'CHF' })

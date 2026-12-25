@@ -24,6 +24,7 @@ internal static class Api
             categories = CategoryList(),
             tags = TagList(s),
             dateFormats = Formatting.DateFormats,
+            regions = RegionPreset.All,
             ocrAvailable = Finance.Pdf.PdfReader.OcrAvailable,
             nonClientRegions,
             // macOS and Linux: the system's own title bar and edges (the interface draws none).
@@ -49,6 +50,13 @@ internal static class Api
             s.SetSetting(key, p.Get<string>("value"));
             if (key == "ratesSource") s.RatesChanged();
             if (key == "theme") window.ApplyTheme(s.Setting("theme") == "dark");
+            return s.Settings();
+        });
+
+        // The installation steps finished (the region and what goes with it); the settings back.
+        b.Register("setup.finish", p =>
+        {
+            s.FinishSetup(p.Get<AppServices.SetupChoice>("choice"));
             return s.Settings();
         });
 
@@ -382,6 +390,7 @@ internal static class Api
             if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) throw new ArgumentException(OperatingSystem.IsWindows() ? "The file name contains characters Windows does not allow." : "The file name contains characters a file name cannot hold.");
             if (!name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) name += ".pdf";
             var path = Path.Combine(folder, name);
+            using var amounts = Formatting.WriteAmounts(s.Setting("amountFormat"));
             var pdf = ReportBuilder.Build(report, s.Setting("dateFormat"), DateTime.Now, ReportOptions(s),
                 p.Opt<ReportBuilder.Parts>("parts"), p.Opt<string>("timelineSvg"));
             File.WriteAllBytes(path, pdf);
@@ -486,7 +495,7 @@ internal static class Api
             dateFormatMismatch = p.DateFormatMismatch,
             rowChecks = p.RowBalanceChecks,
             rowMismatches = p.RowBalanceMismatches,
-            defaultAccountName = ImportService.DefaultAccountName(p),
+            defaultAccountName = ImportService.DefaultAccountName(p, d.ChosenBank),
             // The bank of the list whose name the statement shows, if any.
             suggestedBankId = p.Bank is null ? null : s.Db.Banks().FirstOrDefault(x => x.Name.Contains(p.Bank, StringComparison.OrdinalIgnoreCase)
                 || p.Bank.Contains(x.Name, StringComparison.OrdinalIgnoreCase))?.Id,

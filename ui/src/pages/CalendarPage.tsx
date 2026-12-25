@@ -7,6 +7,7 @@ import ChevronRight from '@mui/icons-material/ChevronRightRounded'
 import Add from '@mui/icons-material/AddRounded'
 import { api, globalTransactions, type Holiday, type PeriodSummary, type RateUse, type TransactionView } from '../api'
 import { useApp } from '../AppContext'
+import { numberText } from '../currency'
 import { daysInMonth, formatDate, iso, money, moneyBeside, monthName, parts, today, useMoney } from '../format'
 import { CategoryIcon } from '../components/CategoryIcon'
 import { Money, useCategoryColor } from '../components/common'
@@ -42,7 +43,7 @@ function parsePair(setting: string | undefined, currency: string): { left: strin
 }
 
 const rateFormat = new Intl.NumberFormat('en-CA', { minimumFractionDigits: 4, maximumFractionDigits: 6 })
-const rateText = (r: number) => rateFormat.format(r)
+const rateText = (r: number) => numberText(rateFormat.format(r))
 const dayTitleFormat = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })
 // The rate written in each day of the calendar.
 const dayRate = new Intl.NumberFormat('en-CA', { minimumFractionDigits: 4, maximumFractionDigits: 4 })
@@ -189,7 +190,7 @@ export function CalendarPage() {
       content: <div data-holiday={h.day} title={`${h.name} · ${h.locations.join(', ')}`} className="cal-holiday">{h.name}</div>,
     }))
     const rated = [...rates.values()].map((r): DayEntry => {
-      const text = `${dayRate.format(r.rate)} ${rateTo}`
+      const text = `${numberText(dayRate.format(r.rate))} ${rateTo}`
       return { key: 'r' + r.day, day: r.day, order: 2, text, content: <div data-day-rate={r.day} className="tnum cal-rate">{text}</div> }
     })
     // Income in green, spending in red, money moved between own accounts or invested in black.

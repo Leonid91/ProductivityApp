@@ -3,6 +3,8 @@ namespace ProductivityApp.Finance.Pdf;
 /// <summary>A word on a page, in points, origin at the top-left corner.</summary>
 public sealed record Word(string Text, double Left, double Right, double Top, double Bottom)
 {
+    /// <summary>Printed in bold (known for a PDF's own text only, never for a scanned picture).</summary>
+    public bool Bold { get; init; }
     public double Height => Bottom - Top;
     public double CenterX => (Left + Right) / 2;
     public double CenterY => (Top + Bottom) / 2;

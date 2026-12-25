@@ -180,7 +180,7 @@ public static class BuiltInBrands
         new("London Drugs", "health", "LONDON DRUGS"),
         new("Walgreens", "health", "WALGREENS"),
         new("CVS", "health", "CVS"),
-        new("Pharmacie", "health", "PHARMACIE", "PHARMACY"),
+        new("Pharmacie", "health", "PHARMACIE", "PHARMACY", "PHIE"),
         // Insurance
         new("Intact", "insurance", "INTACT ASSURANCE", "INTACT INSURANCE"),
         new("Desjardins Assurances", "insurance", "DESJARDINS ASSURANCE", "DESJARDINS INSURANCE"),
@@ -191,6 +191,7 @@ public static class BuiltInBrands
         new("MAIF", "insurance", "MAIF"),
         new("MACIF", "insurance", "MACIF"),
         new("Allianz", "insurance", "ALLIANZ"),
+        new("BPCE Assurances", "insurance", "BPCE ASSURANCES", "BPCE VIE"),
         // Entertainment
         new("Cineplex", "entertainment", "CINEPLEX"),
         new("Cinéma Guzzo", "entertainment", "GUZZO"),

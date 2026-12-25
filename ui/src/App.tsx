@@ -32,6 +32,7 @@ const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ de
 import { FindBar } from './components/FindBar'
 import { UpdateDialog, useUpdate } from './components/UpdateDialog'
 import { HeldTotal } from './components/HeldTotal'
+const RegionSetup = lazy(() => import('./pages/RegionSetup').then((m) => ({ default: m.RegionSetup })))
 const LogsPage = lazy(() => import('./pages/LogsPage').then((m) => ({ default: m.LogsPage })))
 
 const nav: { page: Page; label: string; icon: React.ReactNode; active: React.ReactNode }[] = [
@@ -129,6 +130,26 @@ function HideAmountsButton() {
 }
 
 const periodPage = (p: Page) => p === 'statements' || p === 'analytics'
+
+/** The window's own bars around the installation steps, which take the place of the menu and the pages. */
+function SetupShell() {
+  const { info } = useApp()
+  const maximized = useMaximized(info.maximized)
+  useEffect(() => { void api.ready() }, [])
+  return (
+    <Box sx={{ height: '100vh', display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
+      {!info.nativeFrame && <ResizeEdges maximized={maximized} />}
+      {!info.nativeFrame && <TitleBar maximized={maximized}>{null}</TitleBar>}
+      <Suspense fallback={null}><RegionSetup /></Suspense>
+    </Box>
+  )
+}
+
+/** The app, or the installation steps until they are done. */
+function Frame() {
+  const { setup } = useApp()
+  return setup ? <SetupShell /> : <Shell />
+}
 
 function Shell() {
   const { page, go, info, settings, setSetting, refreshAccounts, refreshBanks } = useApp()
@@ -237,7 +258,7 @@ export default function App() {
         {info ? (
           <AppProvider info={info} onTheme={setMode}>
             <AmountsHiddenProvider>
-              <Shell />
+              <Frame />
             </AmountsHiddenProvider>
           </AppProvider>
         ) : (

@@ -38,6 +38,12 @@ internal sealed class AppServices : IDisposable
 
     public static readonly Dictionary<string, string> DefaultSettings = new()
     {
+        // The region chosen in the installation steps ("CA", "FR"; "" for a database from before them, as Canada).
+        ["region"] = "",
+        // The installation steps are still to be done ("true" in a new database).
+        [RegionSetup.DueSetting] = "false",
+        // The banking system a new bank starts with.
+        ["newBankSystem"] = "northAmerica",
         // Global display currency: every bank together is converted to it and shown in it.
         ["currency"] = "CAD",
         // Source of the daily exchange rates converting the other currencies (one of Definitions > Exchange rates).
@@ -47,6 +53,8 @@ internal sealed class AppServices : IDisposable
         // The calendar's first day of the week: 0 Sunday (North America), 1 Monday (Europe), 6 Saturday (Middle East).
         ["calendarFirstDay"] = "0",
         ["dateFormat"] = Formatting.DateFormats[0],
+        // How amounts are written: "1,234.50" with the symbol before, or "1 234,50" with the symbol after.
+        ["amountFormat"] = Formatting.AmountFormats[0],
         ["theme"] = "light",
         // Every amount of the pages hidden ("true"), by the eye of the menu.
         ["hideAmounts"] = "false",
@@ -82,7 +90,7 @@ internal sealed class AppServices : IDisposable
     };
 
     /// <summary>Raised whenever classification rules change, so existing operations are classified again at start.</summary>
-    private const string RulesVersion = "9";
+    private const string RulesVersion = "10";
 
     public AppServices(string dataDir, string started = "")
     {
@@ -105,14 +113,14 @@ internal sealed class AppServices : IDisposable
         Logs.Info("app", "Database.Open", $"path: {Path.Combine(DbFolder, DbFile)}\nsize: {new FileInfo(Path.Combine(DbFolder, DbFile)).Length} bytes");
         Summaries = new SummaryService(Db);
         Transactions = new TransactionService(Db);
-        Imports = new ImportService(Db, () => Setting("currency"), Transactions);
+        Imports = new ImportService(Db, () => Setting("currency"), Transactions, () => NewBankSystem);
         Categories = new CategoryService(Db);
         Tags = new TagService(Db);
-        Rates = new ExchangeRates(Db, () => Setting("ratesSource"));
+        Rates = new ExchangeRates(Db, () => Setting("ratesSource"), BundledDownloads.App);
         // Movements between accounts in two currencies are paired with the rates of the bank in use.
         var rates = Rates;
         Transactions.Convert = (amount, from, to, day) => rates.Convert(amount, from, to, day)?.Amount;
-        Holidays = new Holidays(Db, () => Setting("weekendDays"), () => Setting("hoursPerWeek"));
+        Holidays = new Holidays(Db, () => Setting("weekendDays"), () => Setting("hoursPerWeek"), BundledDownloads.App);
         if (Db.GetSetting("rulesVersion") != RulesVersion)
         {
             Transactions.ReapplyRules();
@@ -188,6 +196,27 @@ internal sealed class AppServices : IDisposable
         return all;
     }
 
+    /// <summary>The banking system a new bank starts with.</summary>
+    private BankingSystem NewBankSystem => Setting("newBankSystem") == "france" ? BankingSystem.France : BankingSystem.NorthAmerica;
+
+    /// <summary>What was chosen in the installation steps.</summary>
+    public sealed record SetupChoice(Dictionary<string, string> Settings, List<string> Holidays, List<string> Banks);
+
+    /// <summary>
+    /// The installation steps finished: each setting as chosen, the calendars of holidays, the banks. The steps are done
+    /// only once all of it is saved.
+    /// </summary>
+    public void FinishSetup(SetupChoice choice)
+    {
+        foreach (var (key, value) in choice.Settings) SetSetting(key, value);
+        RegionSetup.ChooseHolidays(Holidays, choice.Holidays);
+        var region = RegionPreset.Of(Setting("region"));
+        RegionSetup.ChooseBanks(Db, choice.Banks, region.Name, NewBankSystem, region.Currency);
+        Db.SetSetting(RegionSetup.DueSetting, "false");
+        RatesChanged();
+        Logs.Info("app", "Setup", JsonSerializer.Serialize(choice));
+    }
+
     public void SetSetting(string key, string value)
     {
         switch (key)
@@ -198,6 +227,12 @@ internal sealed class AppServices : IDisposable
                 throw new ArgumentException("Unknown source of exchange rates.");
             case "dateFormat" when !Formatting.DateFormats.Contains(value):
                 throw new ArgumentException("Unknown date format.");
+            case "amountFormat" when !Formatting.AmountFormats.Contains(value):
+                throw new ArgumentException("Unknown way of writing amounts.");
+            case "region" when RegionPreset.All.All(r => r.Id != value):
+                throw new ArgumentException("Unknown region.");
+            case "newBankSystem" when value is not ("northAmerica" or "france"):
+                throw new ArgumentException("Unknown banking system.");
             case "theme" when value is not ("light" or "dark"):
                 throw new ArgumentException("Unknown theme.");
             case "reportsFolder" when value.Length > 0 && !Directory.Exists(value):
@@ -228,7 +263,7 @@ internal sealed class AppServices : IDisposable
                 throw new ArgumentException("Invalid row order.");
             case "updateLater" when value.Length > 0 && !Version.TryParse(value, out _):
                 throw new ArgumentException("Unknown version.");
-            case "updateLater" or "currency" or "ratesSource" or "dateFormat" or "theme" or "reportsFolder" or "window" or "periodTransfers" or "hideAmounts"
+            case "updateLater" or "currency" or "ratesSource" or "dateFormat" or "amountFormat" or "region" or "newBankSystem" or "theme" or "reportsFolder" or "window" or "periodTransfers" or "hideAmounts"
                 or "calendarHideCardPayments" or "calendarHideTransfers" or "calendarHideInvestments" or "pieShowAllCategories" or "pieShowAllBrands" or "chartsTopLevel"
                 or "hoursPerWeek" or "grossSalary" or "grossSalaryCurrency" or "grossSalaryPer" or "calendarRates"
                 or "section.expense" or "section.income" or "section.transfer" or "weekendDays" or "calendarFirstDay":

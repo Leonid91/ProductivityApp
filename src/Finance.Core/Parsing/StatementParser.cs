@@ -145,6 +145,14 @@ public static partial class StatementParser
         // The table ended with its new balance: a later page without a heading of its own is another document (BoursoBank
         // adds a "Récapitulatif des frais à venir" after the statement), not more operations.
         var ended = false;
+        // A table between two dated balances ("SOLDE CREDITEUR AU 28/02/2025" above, "... AU 31/03/2025" under) ends with the second.
+        var balances = 0;
+        bool EndsOnBalance(List<TextLine> lines)
+        {
+            var asOf = lines.Where(l => Keywords.ClassifySummary(TextNorm.Fold(l.Text)) == SummaryKind.BalanceAsOf).ToList();
+            balances += asOf.Count;
+            return balances >= 2 && asOf.Count > 0 && !lines.Any(l => l.Top > asOf[^1].Top && DateParser.TryParseTokens(l.Tokens, RefOffset(l.Tokens), out _, out _));
+        }
         static bool Closes(TextLine l) => Keywords.ClassifySummary(TextNorm.Fold(string.Join(' ', l.Words.Select(w => w.Text)))) == SummaryKind.Closing;
         foreach (var page in ctx.Pages)
         {
@@ -154,7 +162,8 @@ public static partial class StatementParser
             {
                 last = BuildFromHeader(found.Value.Cells, found.Value.Bottom, lines);
                 byPage[page.Number] = last;
-                ended = lines.Any(l => l.Top > found.Value.Bottom && Closes(l));
+                var table = lines.Where(l => l.Top >= last.TableTop).ToList();
+                ended = table.Any(Closes) || EndsOnBalance(table);
             }
             else if (last is not null && !ended)
             {
@@ -162,7 +171,7 @@ public static partial class StatementParser
                 {
                     TableTop = 0, DescLeft = last.DescLeft, ValueDate = last.ValueDate, Category = last.Category, Amounts = last.Amounts,
                 };
-                ended = lines.Any(Closes);
+                ended = lines.Any(Closes) || EndsOnBalance(lines);
             }
         }
         if (byPage.Count == 0) return null;
@@ -289,6 +298,14 @@ public static partial class StatementParser
             var firstAmountLeft = amounts.Where(z => z.Left > category.Left).Select(z => z.Left).DefaultIfEmpty(double.MaxValue).Min();
             categoryZone = new Zone(ColumnRole.Category, category.Left - h * 0.6, Math.Min(nextLeft, firstAmountLeft) - h * 3);
         }
+        // A heading on more lines ("DATE D'OPERATION" on two, with "COMPTE DE DEPOT N° ... (suite)" between): the lines set
+        // right under it that start in the date column without a date are still the heading.
+        foreach (var l in pageLines.Where(l => l.Bottom > bottom))
+        {
+            if (l.Top - bottom > h * 0.7 || l.Left > date.Right || DateParser.TryParseTokens(l.Tokens, RefOffset(l.Tokens), out _, out _)
+                || l.Words.Any(w => AmountParser.IsAmount(w.Text)) || Keywords.ClassifySummary(TextNorm.Fold(l.Text)) != SummaryKind.None) break;
+            bottom = l.Bottom;
+        }
         return new PageLayout
         {
             TableTop = bottom + 0.5,
@@ -362,6 +379,8 @@ public static partial class StatementParser
         public Dictionary<ColumnRole, (PrintedAmount Amount, Word Word, double Distance)> Amounts { get; } = [];
         public string Description => string.Join(' ', DescWords.OrderBy(w => w.Left).Select(w => w.Text));
         public double DescLeft => DescWords.Count > 0 ? DescWords.Min(w => w.Left) : double.NaN;
+        /// <summary>The whole wording is in bold (an amount in it can be set otherwise: "FRAIS BANCAIRES ... TOTAL DE + 3,50 €").</summary>
+        public bool Bold => DescWords.Any(w => w.Bold) && DescWords.All(w => w.Bold || AmountParser.IsAmount(w.Text));
         public bool HasMovement => Amounts.ContainsKey(ColumnRole.Debit) || Amounts.ContainsKey(ColumnRole.Credit) || Amounts.ContainsKey(ColumnRole.Amount);
     }
 
@@ -496,6 +515,7 @@ public static partial class StatementParser
         public PrintedAmount? Balance { get; set; }
         public Word? BalanceWord { get; set; }
         public string Category { get; set; } = "";
+        public bool Bold { get; init; }
         public required int Page { get; init; }
         public required double Top { get; init; }
         public bool HasMovement => Debit is not null || Credit is not null || Amount is not null;
@@ -567,9 +587,17 @@ public static partial class StatementParser
         PrintedAmount? firstBalanceOnly = null;
         var continuation = 0;
         int? closedOnPage = null;
+        RawRow? lastOnPage = null;
         foreach (var c in allCells)
         {
             var desc = c.Description;
+            // The end of a label cut by the foot of the page ("-Réf. donneur d'ordre : ..." right under the repeated
+            // heading): the lines between (the bank's address) had ended the operation.
+            if (current is null && lastOnPage is not null && c.Date is null && !c.HasMovement && c.DescWords.Count > 0 && !(c.Bold && !lastOnPage.Bold)
+                && c.Line.Page == lastOnPage.Page + 1 && previous?.Page == lastOnPage.Page
+                && layout.ForPage(c.Line.Page) is { TableTop: > 0 } top && c.Line.Top - top.TableTop < c.Line.Height * 2.5
+                && Math.Abs(c.DescLeft - lastOnPage.LabelLeft) < c.Line.Height)
+                current = lastOnPage;
             // Page furniture between two parts of the table ("Continued on next page", "Page 1 of 5") neither ends
             // the operation being read nor starts one: the rest of its label can be at the top of the next page.
             if (c.Date is null && !c.HasMovement && PageFurniture().IsMatch(TextNorm.Fold(desc))) continue;
@@ -586,6 +614,13 @@ public static partial class StatementParser
             if (summary != SummaryKind.None)
             {
                 current = null;
+                lastOnPage = null;
+            }
+            // The title of a part of the table, in bold where the operations are not ("PRELEVEMENTS"): no part of a label.
+            else if (c.Bold && c.Date is null && !c.HasMovement && current is { Bold: false })
+            {
+                current = null;
+                lastOnPage = null;
             }
             else if (c.HasMovement)
             {
@@ -601,7 +636,7 @@ public static partial class StatementParser
                     // Amounts alone on their line, no date and no words: a total printed beside its name (BoursoBank's
                     // "Montant frais bancaires* :" a little lower), not an operation.
                     if (date is null || (c.Date is null && desc.Length == 0)) { current = null; previous = c.Line; continue; }
-                    current = new RawRow { Date = date.Value, Label = desc, LabelLeft = c.DescLeft, Page = c.Line.Page, Top = c.Line.Top };
+                    current = new RawRow { Date = date.Value, Label = desc, LabelLeft = c.DescLeft, Bold = c.Bold, Page = c.Line.Page, Top = c.Line.Top };
                     current.Take(c);
                     rows.Add(current);
                 }
@@ -609,7 +644,7 @@ public static partial class StatementParser
             }
             else if (c.Date is not null && desc.Length > 0 && !c.Amounts.ContainsKey(ColumnRole.Balance))
             {
-                current = new RawRow { Date = c.Date.Value, Label = desc, LabelLeft = c.DescLeft, Page = c.Line.Page, Top = c.Line.Top, Category = c.Category };
+                current = new RawRow { Date = c.Date.Value, Label = desc, LabelLeft = c.DescLeft, Bold = c.Bold, Page = c.Line.Page, Top = c.Line.Top, Category = c.Category };
                 rows.Add(current);
                 continuation = 0;
             }
@@ -633,6 +668,7 @@ public static partial class StatementParser
                 current = null;
             }
             else current = null;
+            if (current is not null) lastOnPage = current;
             previous = c.Line;
         }
         rows.RemoveAll(r => !r.HasMovement);
@@ -681,7 +717,7 @@ public static partial class StatementParser
         var (raw, cells, firstBalanceOnly) = Assemble(ctx, layout);
 
         var order = layout.DateOrder != DateOrder.Unknown ? layout.DateOrder : ResolveOrder(ctx, raw.Select(r => r.Date).ToList(), format);
-        var period = ResolvePeriod(ctx, order);
+        var period = ResolvePeriod(ctx, order) ?? PeriodOfBalances(ctx, layout, order);
 
         // A sign written on only some amounts tells what the unmarked ones are: "+2 432,33" among "28,18"
         // means unmarked amounts go out; "-28,18" among "2 432,33" means unmarked amounts come in.
@@ -936,6 +972,7 @@ public static partial class StatementParser
         // Closed by what a deferred debit card's month takes from the account: that month started from nothing.
         var taken = false;
         var asOf = new List<(DateOnly? Date, decimal Value)>();
+        var inTable = new List<(DateOnly? Date, decimal Value)>();
         foreach (var line in ctx.Lines.OrderBy(l => l.Page).ThenBy(l => l.Top))
         {
             var f = TextNorm.Fold(line.Text);
@@ -961,9 +998,13 @@ public static partial class StatementParser
                         if (DateParser.TryParseTokens(tokens, i, out var pd, out _)) { d = ToDate(pd, order, period, ctx); break; }
                     }
                     asOf.Add((d, value));
+                    if (InTable(line, layout)) inTable.Add((d, value));
                     break;
             }
         }
+        // Those printed in the table itself (above and under its operations), rather than the summary of every account
+        // some statements start with.
+        if (inTable.Count >= 2) asOf = inTable;
         if (asOf.Count > 0)
         {
             if (period is { } p)
@@ -979,6 +1020,29 @@ public static partial class StatementParser
         }
         if (taken && closing is not null) opening ??= 0m;
         return (opening, closing);
+    }
+
+    /// <summary>The line is in the table of operations: under its heading, on a page that has one.</summary>
+    private static bool InTable(TextLine line, Layout layout) => layout.FromHeader && layout.ForPage(line.Page) is { } pl && line.Top >= pl.TableTop;
+
+    /// <summary>
+    /// The period of a statement that prints none: from the day after the balance its table starts with ("SOLDE CREDITEUR
+    /// AU 28/02/2025") to the day of the one it ends with. Null when the table has no two dated balances.
+    /// </summary>
+    private static (DateOnly Start, DateOnly End)? PeriodOfBalances(DocumentContext ctx, Layout layout, DateOrder order)
+    {
+        var days = new List<DateOnly>();
+        foreach (var line in ctx.Lines.Where(l => InTable(l, layout)).OrderBy(l => l.Page).ThenBy(l => l.Top))
+        {
+            if (Keywords.ClassifySummary(TextNorm.Fold(line.Text)) != SummaryKind.BalanceAsOf) continue;
+            for (var i = 0; i < line.Tokens.Count; i++)
+                if (DateParser.TryParseTokens(line.Tokens, i, out var d, out _) && d.Year is { } year)
+                {
+                    if (d.ToDate(order, year) is { } day) days.Add(day);
+                    break;
+                }
+        }
+        return days.Count >= 2 && days[^1] > days[0] && days[^1].DayNumber - days[0].DayNumber <= 400 ? (days[0].AddDays(1), days[^1]) : null;
     }
 
     /// <summary>Folded line text without a leading date, so "01/10 SOLDE PRECEDENT" is recognised as a balance line.</summary>

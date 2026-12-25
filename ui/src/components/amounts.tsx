@@ -3,6 +3,7 @@ import { Box, ListItemText, ListSubheader, Menu, MenuItem, Popover, TextField } 
 import Check from '@mui/icons-material/CheckRounded'
 import { DateCalendar } from '@mui/x-date-pickers/DateCalendar'
 import dayjs from 'dayjs'
+import { typedAmount } from '../currency'
 import { MenuDivider } from './common'
 
 /** A filter on the amounts of a table: greater than, less than or exactly a value (by size: 24.14 for −24.14). */
@@ -59,7 +60,7 @@ export function AmountMenu({ anchor, onClose, filter, setFilter, sort, setSort }
           <MenuItem value="lt">Less than</MenuItem>
           <MenuItem value="eq">Exactly</MenuItem>
         </TextField>
-        <TextField size="small" value={filter.value} disabled={filter.op === 'any'} placeholder="0.00" onChange={(e) => setFilter({ ...filter, value: e.target.value })}
+        <TextField size="small" value={filter.value} disabled={filter.op === 'any'} placeholder={typedAmount(0)} onChange={(e) => setFilter({ ...filter, value: e.target.value })}
           sx={{ width: 120 }} slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': 'Amount', className: 'tnum' } }} />
       </Box>
     </Menu>
@@ -99,7 +100,7 @@ export function AmountCell({ value, editValue, children, onSave }: { value: numb
   const saved = useRef(false)
   const start = editValue ?? value
   if (text === null) {
-    return <button className="p-cell-edit" data-amount-cell aria-label="Change the amount" onClick={() => { saved.current = false; setText(start.toFixed(2)) }} style={{ textAlign: 'right' }}>{children}</button>
+    return <button className="p-cell-edit" data-amount-cell aria-label="Change the amount" onClick={() => { saved.current = false; setText(typedAmount(start)) }} style={{ textAlign: 'right' }}>{children}</button>
   }
   const save = () => {
     if (saved.current) return

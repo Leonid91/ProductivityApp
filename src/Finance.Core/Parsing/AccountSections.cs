@@ -19,8 +19,8 @@ public static partial class AccountSections
     private static partial Regex AccountNumber();
 
     /// <summary>A word naming an account: "COMPTE" and the names banks make of it ("EUROCOMPTE"), "C/C" (compte
-    /// courant), the savings books, their English names.</summary>
-    [GeneratedRegex(@"(\b[A-Z]*COMPTE|\bC/C|\bCCP|\b(LIVRET|LDDS|LEP|PEL|CEL|PEA|EPARGNE|ACCOUNT|CHEQUING|CHECKING|SAVINGS))\b")]
+    /// courant), the savings books (abbreviated too: "LIV.A EN CPTE", "L.E.P."), their English names.</summary>
+    [GeneratedRegex(@"(\b[A-Z]*(COMPTE|CPTE)|\bC/C|\bCCP|\b(LIVRET|LIV|LDDS|L\.?E\.?[LP]|P\.?E\.?L|C\.?E\.?L|PEA|EPARGNE|ACCOUNT|CHEQUING|CHECKING|SAVINGS))\b")]
     private static partial Regex AccountWord();
 
     /// <summary>The balance an account starts with: "SOLDE PRECEDENT", "SOLDE CREDITEUR AU" (or DEBITEUR), "ANCIEN SOLDE",
@@ -36,7 +36,7 @@ public static partial class AccountSections
         for (var i = 0; i < lines.Count; i++)
         {
             var folded = TextNorm.Fold(lines[i].Line.Text);
-            if (!AccountNumber().IsMatch(folded) || !AccountWord().IsMatch(folded)) continue;
+            if (!AccountNumber().IsMatch(folded) || !AccountWord().IsMatch(folded) || InOperation(lines, i)) continue;
             // A title is followed by its account's opening balance before any other account number.
             var opens = false;
             for (var j = i + 1; j < Math.Min(lines.Count, i + 8); j++)
@@ -45,11 +45,14 @@ public static partial class AccountSections
                 if (AccountNumber().IsMatch(next)) break;
                 if (OpeningWords().IsMatch(next)) { opens = true; break; }
             }
-            var key = AccountNumber().Match(folded).Value.Replace(" ", "");
+            var key = new string(AccountNumber().Match(folded).Value.Where(char.IsDigit).ToArray());
             var continued = folded.Contains("(SUITE)", StringComparison.Ordinal) || folded.Contains("CONTINUED", StringComparison.Ordinal);
-            if (titles.Count > 0 && titles[^1].Key == key) continue; // the same account carried on
+            if (titles.Count > 0 && SameNumber(titles[^1].Key, key)) continue; // the same account carried on
             if (!opens && !continued) continue;
-            titles.Add((i, key, Name(lines[i].Line.Text)));
+            // An account carried on from a page before: everything at the top of the page (its column headings) is its own.
+            var from = i;
+            if (!opens) while (from > 0 && lines[from - 1].Page == lines[i].Page && (titles.Count == 0 || from - 1 > titles[^1].Index)) from--;
+            titles.Add((from, key, Name(lines[i].Line.Text)));
         }
         if (titles.Count < 2) return [new Section("", "", pages)];
 
@@ -64,11 +67,31 @@ public static partial class AccountSections
             var byPage = own.GroupBy(l => l.Page).ToDictionary(g => g.Key, g => g.Select(x => x.Line).ToList());
             if (byPage.TryGetValue(pages[0].Number, out var first)) first.InsertRange(0, heading);
             else byPage[pages[0].Number] = heading;
-            sections.Add(new Section(titles[t].Title, new string(titles[t].Key.Where(char.IsDigit).ToArray()), pages.Where(p => byPage.ContainsKey(p.Number))
+            sections.Add(new Section(titles[t].Title, titles[t].Key, pages.Where(p => byPage.ContainsKey(p.Number))
                 .Select(p => new PageWords { Number = p.Number, Width = p.Width, Height = p.Height, FromOcr = p.FromOcr, Words = byPage[p.Number].SelectMany(l => l.Words).ToList() })
                 .ToList()));
         }
         return sections;
+    }
+
+    /// <summary>The same account, its number printed whole in one place ("08123 00451 04012345678": bank, branch, account)
+    /// and short in another ("04012345678").</summary>
+    private static bool SameNumber(string a, string b) => a.Length >= b.Length ? a.EndsWith(b, StringComparison.Ordinal) : b.EndsWith(a, StringComparison.Ordinal);
+
+    /// <summary>
+    /// A line of an operation (the dated line itself, or the lines of detail right under it, set in from its date), which
+    /// can name an account and its number ("VIR VERS COMPTE N° 0123456789") without being the title of one.
+    /// </summary>
+    private static bool InOperation(List<(int Page, TextLine Line)> lines, int index)
+    {
+        var line = lines[index].Line;
+        for (var i = index; i >= 0 && lines[i].Page == lines[index].Page; i--)
+        {
+            var l = lines[i].Line;
+            if (i < index && lines[i + 1].Line.Top - l.Bottom > Math.Max(l.Height, line.Height) * 0.9) return false;
+            if (DateParser.TryParseTokens(l.Tokens, 0, out _, out var words)) return i == index || line.Left > l.Words[words - 1].Right;
+        }
+        return false;
     }
 
     /// <summary>"M ALEX SAMPLE - COMPTE DE DEPOT - N° 0812..." gives "COMPTE DE DEPOT"; "C/C EUROCOMPTE DUO N° 0002...

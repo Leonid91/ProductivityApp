@@ -38,7 +38,7 @@ public sealed class Classifier
     }
 
     /// <summary>What a wording says by itself, worked out once per wording (statements repeat the same shops).</summary>
-    private sealed record LabelFacts(string Norm, string Key, string Padded, Movement Movement, BrandEntry? BuiltIn, string? KeywordOut, string? KeywordIn)
+    private sealed record LabelFacts(string Norm, string Key, string Padded, Movement Movement, BrandEntry? BuiltIn, string? KeywordOut, string? KeywordIn, bool NamesIncome)
     {
         /// <summary>The keyword category for money going out (amount 0 or less) or coming in.</summary>
         public string? Keyword(decimal amount) => amount > 0 ? KeywordIn : KeywordOut;
@@ -63,7 +63,8 @@ public sealed class Classifier
             var at = padded.IndexOf(pattern, StringComparison.Ordinal);
             if (at >= 0 && at < bestAt) { bestAt = at; builtIn = entry; }
         }
-        f = new LabelFacts(norm, MerchantKey(norm), padded, MovementOf(padded, bankCategory, _system), builtIn, KeywordCategory(padded, 0), KeywordCategory(padded, 1));
+        f = new LabelFacts(norm, MerchantKey(norm), padded, MovementOf(padded, bankCategory, _system), builtIn, KeywordCategory(padded, 0), KeywordCategory(padded, 1),
+            OtherIncomeWords.Any(w => padded.Contains(" " + w + " ", StringComparison.Ordinal)));
         if (_facts.Count < 100_000) _facts[(rawLabel, bankCategory)] = f;
         return f;
     }
@@ -80,6 +81,10 @@ public sealed class Classifier
         if (salaryWords && movement is Movement.MoneyTransfer) movement = Movement.None;
         // A transfer that says what it pays or returns is that: rent ("VIR SEPA LOYER ..."), a refund ("VIR INST RECU ... REMBOURSEMENT").
         if (movement is Movement.MoneyTransfer && facts.Keyword(amount) is "housing" or "refunds") movement = Movement.None;
+        // Money received by transfer from who pays a pension or a benefit ("VIR SEPA CARSAT RETRAITE"), or named as interest
+        // or a dividend, is income: French banks pay every one of them by transfer.
+        var income = amount > 0 && facts.NamesIncome && facts.Keyword(amount) == Categories.OtherIncome;
+        if (income && movement is Movement.MoneyTransfer) movement = Movement.None;
 
         string? brand = null;
         var brandSource = ValueSource.Default;
@@ -142,13 +147,16 @@ public sealed class Classifier
 
         // The bank's own category, when its export has one, is more reliable than any guess from the label.
         // A transfer heading only says how money came back: a reversal or a refund sent by transfer is still a refund.
-        if (category is null && BankCategories.Map(bankCategory, amount) is { } fromBank && !(fromBank == Categories.Transfers && facts.Keyword(amount) == "refunds"))
+        if (category is null && BankCategories.Map(bankCategory, amount) is { } fromBank && !(fromBank == Categories.Transfers && (income || facts.Keyword(amount) == "refunds")))
         { category = fromBank; categorySource = ValueSource.Bank; }
 
         var keyword = facts.Keyword(amount);
         // Bank movements have no shop behind them: give them a plain name rather than leftover label words.
         if (brandSource == ValueSource.Default && rule is null && builtIn is null && movement == Movement.None && keyword is "cash" or "fees")
             brand = keyword == "cash" ? "Cash withdrawal" : "Bank fees";
+        // The instalment of a loan of the bank ("ECH PRET 0000001 DU 12/03/25"): its number is all the bank writes.
+        if (brandSource == ValueSource.Default && rule is null && builtIn is null && movement == Movement.None && keyword == Categories.Bills)
+            brand = "Loan payment";
         if (brandSource == ValueSource.Default && rule is null && builtIn is null && movement == Movement.None && amount > 0
             && (padded.Contains(" INTERETS ", StringComparison.Ordinal) || padded.Contains(" INTERET ", StringComparison.Ordinal) || padded.Contains(" INTEREST ", StringComparison.Ordinal)))
             brand = "Interest";
@@ -222,7 +230,11 @@ public sealed class Classifier
         ["COTISATION REER", "COTISATION CELI", "TFSA CONTRIBUTION", "RRSP CONTRIBUTION", "WEALTHSIMPLE", "QUESTRADE", "DISNAT", "COURTAGE",
          // A term investment at the bank (placement, GIC / CPG, term deposit) and brokers.
          "PLACEMENT", "PLACEMENTS", "CPG", "GIC", "DEPOT A TERME", "TERM DEPOSIT", "INTERACTIVE BRO", "INTERACTIVE BROKERS", "IBKR"];
-    private static readonly string[] InvestmentWordsFrance = ["VERSEMENT PEA", "ASSURANCE VIE", "VERSEMENT PEL", "PLACEMENT", "PLACEMENTS"];
+    private static readonly string[] InvestmentWordsFrance = [
+        "VERSEMENT PEA", "ASSURANCE VIE", "VERSEMENT PEL", "EPARGNE RETRAITE", "PLACEMENT", "PLACEMENTS",
+        // Shares of a fund bought or sold ("ACHAT ... SICAV"); "3DEC" ends the name of a fund whose shares are counted to the thousandth.
+        "SICAV", "FCP", "OPCVM", "OPC", "3DEC",
+    ];
 
     public static Movement MovementOf(string padded, string bankCategory, BankingSystem system)
     {
@@ -318,6 +330,8 @@ public sealed class Classifier
         "POINT", "SALE", "OPOS", "APOS", "FPOS", "MISC", "AUTHORIZED", "PREAUTHORIZED", "MEMO", "ONCD", "ONC",
         // French transfers: "VIR SEPA", "VIR INST RECU" (instant transfer received).
         "VIR", "INST",
+        // The references of a French direct debit or transfer ("-Réf. donneur d'ordre : ...", "-Réf. du mandat : ...").
+        "DONNEUR", "DORDRE", "MANDAT", "DESTINATAIRE",
         // French card refunds: "AVOIR 02/12/24 SHOP"; the reference of a transfer ("Réf : SCT...", BoursoBank's "Rèf").
         "AVOIR", "REF",
     ];
@@ -348,10 +362,12 @@ public sealed class Classifier
     [
         "INTERET", "INTERETS", "INTEREST", "DIVIDENDE", "DIVIDEND", "ALLOCATION", "PENSION", "CASHBACK", "REMISE", "PRESTATION", "CAF", "GST", "TPS",
         "CCB", "RRQ", "QPP", "CPP", "OAS", "RETRAITE", "CHOMAGE", "ASSURANCE EMPLOI", "EMPLOYMENT INSURANCE", "POLE EMPLOI", "FRANCE TRAVAIL", "CPAM",
+        // The French pension funds: the basic pension (CNAV and its regional funds), the complementary one, the public service's.
+        "CNAV", "CNAVTS", "CARSAT", "AGIRC", "ARRCO", "IRCANTEC", "CNRACL",
         "RECEIVER GENERAL", "RECEVEUR GENERAL", "GOUV", "GOVT",
     ];
     // A reversal ("Renversement TFE debit") is the bank handing back a payment that did not go through.
-    private static readonly string[] RefundWords = ["REMBOURSEMENT", "REFUND", "RETOUR", "AVOIR", "RETURN", "RENVERSEMENT", "CONTREPASSATION", "REVERSAL", "REVERSED", "STORNO"];
+    private static readonly string[] RefundWords = ["REMBOURSEMENT", "REMB", "REFUND", "RETOUR", "AVOIR", "RETURN", "RENVERSEMENT", "CONTREPASSATION", "REVERSAL", "REVERSED", "STORNO"];
 
     /// <summary>
     /// The wording (or the bank's category) names income that is not a salary: interest, a dividend, a benefit, a
@@ -402,6 +418,7 @@ public sealed class Classifier
         ("refunds", RefundWords, 1),
         ("fees", ["FRAIS", "FEE", "FEES", "SERVICE CHARGE", "INTERET", "INTERETS", "INTEREST", "COMMISSION", "COTISATION", "COTIS", "AGIOS", "ANNUAL FEE", "PENALITE", "NSF"], -1),
         ("housing", ["LOYER", "RENT", "HYPOTHEQUE", "MORTGAGE", "CONDO", "SYNDIC", "COPROPRIETE"], 0),
+        (Categories.Bills, ["ECH PRET", "ECHEANCE PRET", "ECHEANCE DE PRET", "ECHEANCE CREDIT", "REMBOURSEMENT PRET", "REMBOURSEMENT DE PRET", "PAIEMENT PRET", "LOAN PAYMENT", "LOAN PMT"], -1),
         ("insurance", ["ASSURANCE", "ASSURANCES", "INSURANCE", "MUTUELLE"], 0),
         ("utilities", ["ELECTRICITE", "GAZ NATUREL", "EAU", "WATER", "HYDRO", "ENERGIE", "ENERGY"], 0),
         ("telecom", ["INTERNET", "MOBILE", "TELEPHONE", "CELLULAIRE", "WIRELESS", "TELECOM"], 0),

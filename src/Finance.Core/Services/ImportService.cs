@@ -51,6 +51,9 @@ public sealed class ImportDraft
     public DateFormat? ChosenDateFormat { get; set; }
     /// <summary>The currency of the account or bank chosen: a file that names none is in it (null before one is chosen).</summary>
     public string? ChosenCurrency { get; set; }
+
+    /// <summary>The name of the bank chosen for the file (null: none yet).</summary>
+    public string? ChosenBank { get; set; }
     /// <summary>The account of a statement of several this draft is (its pages, title and number), or null.</summary>
     public AccountSections.Section? Section { get; init; }
     /// <summary>The other accounts of the same file (a statement of several accounts gives one draft per account).</summary>
@@ -75,7 +78,7 @@ public sealed record CommitResult(long StatementId, long AccountId, int Added, i
 /// as a picture of the page, or as the files banks let people download: CSV, Excel, OpenDocument, Word, web pages,
 /// OFX / QFX / QBO and QIF.
 /// </summary>
-public sealed class ImportService(Database db, Func<string> defaultCurrency, TransactionService transactions)
+public sealed class ImportService(Database db, Func<string> defaultCurrency, TransactionService transactions, Func<BankingSystem>? newBankSystem = null)
 {
     /// <summary>Every kind of file the import takes, by extension.</summary>
     public static readonly string[] Extensions =
@@ -215,7 +218,7 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
         if (section is null) return;
         if (section.Number.Length >= 4) parse.Last4 = section.Number[^4..];
         if (parse.Kind != AccountKind.CreditCard)
-            parse.Kind = Keywords.ContainsAny(TextNorm.Fold(section.Title), Keywords.Savings) ? AccountKind.Savings : AccountKind.Bank;
+            parse.Kind = Keywords.NamesSavings(TextNorm.Fold(section.Title)) ? AccountKind.Savings : AccountKind.Bank;
     }
 
     /// <summary>Reads a file that is not a PDF: a table file (Excel, OpenDocument, Word, web page), OFX / QFX / QBO, QIF or CSV.</summary>
@@ -381,9 +384,11 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
             draft.AccountId = null;
             draft.Kind = newKind;
             bank = db.Banks().FirstOrDefault(b => b.Id == bankId);
-            draft.System = bank?.System ?? BankingSystem.NorthAmerica;
+            // A bank not in the list yet works the way chosen for new banks.
+            draft.System = bank?.System ?? newBankSystem?.Invoke() ?? BankingSystem.NorthAmerica;
             draft.ChosenCurrency = bank?.Currency;
         }
+        draft.ChosenBank = bank?.Name;
         // A new bank named in the card starts with the format of its banking system, until the person chooses one.
         draft.DateFormat = draft.ChosenDateFormat ?? bank?.DateFormat ?? BankDates.Default(null, draft.System);
         Read(draft);
@@ -425,7 +430,7 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
             if (request.AccountId is null && bankId is null) throw new ArgumentException("Choose the bank of the new account.");
             accountId = request.AccountId ?? db.AddAccount(new Account
             {
-                Name = string.IsNullOrWhiteSpace(request.NewAccountName) ? DefaultAccountName(draft.Parse) : request.NewAccountName.Trim(),
+                Name = string.IsNullOrWhiteSpace(request.NewAccountName) ? DefaultAccountName(draft.Parse, draft.ChosenBank) : request.NewAccountName.Trim(),
                 Currency = currency,
                 Kind = request.Kind!.Value,
                 Bank = draft.Parse.Bank,
@@ -482,10 +487,11 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
             kept.Count > 0 ? kept.Max(r => r.Date).ToString("yyyy-MM-dd") : null);
     }
 
-    public static string DefaultAccountName(StatementParse p)
+    /// <summary>The name a new account starts with: the bank the statement names (or the one chosen), its kind and its last digits.</summary>
+    public static string DefaultAccountName(StatementParse p, string? chosenBank = null)
     {
         var kind = p.Kind switch { AccountKind.CreditCard => "Card", AccountKind.Savings => "Savings", _ => "Account" };
-        var name = p.Bank is null ? kind : $"{p.Bank} {kind.ToLowerInvariant()}";
+        var name = (p.Bank ?? chosenBank) is not { } bank ? kind : $"{bank} {kind.ToLowerInvariant()}";
         return p.Last4 is null ? name : $"{name} •••• {p.Last4}";
     }
 

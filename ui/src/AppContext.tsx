@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Snackbar, Typography } from '@mui/material'
-import { api, type Account, type Bank, type Category, type InitInfo, type Settings, type Tag, type TagData } from './api'
+import { api, type Account, type Bank, type Category, type InitInfo, type RegionPreset, type Settings, type SetupChoice, type Tag, type TagData } from './api'
 import { categoryTree, savedOrder, type TreeEntry } from './components/order'
 import { pageOpened, record } from './actionLog'
 import { setAmountsHidden } from './mask'
+import { setAmountFormat } from './currency'
 
 export type Page = 'statements' | 'analytics' | 'logs' | 'calendar' | 'import' | 'settings'
 
@@ -18,6 +19,13 @@ interface AppState {
   info: InitInfo
   settings: Settings
   setSetting: (key: string, value: string) => Promise<void>
+  /** The person's region (Canada when none was chosen: a database from before the regions). */
+  region: RegionPreset
+  /** The installation steps are shown: at the first start until they are done, or opened from Settings. */
+  setup: boolean
+  openSetup: () => void
+  closeSetup: () => void
+  finishSetup: (choice: SetupChoice) => Promise<void>
   categories: Category[]
   setCategories: (list: Category[]) => void
   /** Every category as a tree, in the person's order. */
@@ -67,7 +75,17 @@ export function useApp(): AppState {
 
 export function AppProvider({ info, children, onTheme }: { info: InitInfo; children: ReactNode; onTheme: (t: 'light' | 'dark') => void }) {
   // The amounts are hidden from the first drawing when they were hidden when the app was closed.
-  const [settings, setSettings] = useState<Settings>(() => { setAmountsHidden(info.settings.hideAmounts === 'true'); return info.settings })
+  const [settings, setSettings] = useState<Settings>(() => {
+    setAmountsHidden(info.settings.hideAmounts === 'true')
+    setAmountFormat(info.settings.amountFormat)
+    return info.settings
+  })
+  const takeSettings = useCallback((next: Settings) => { setAmountFormat(next.amountFormat); setSettings(next) }, [])
+  const region = info.regions.find((r) => r.id === settings.region) ?? info.regions[0]
+  const [setupOpened, setSetupOpened] = useState(false)
+  const setup = setupOpened || settings.setupDue === 'true'
+  const openSetup = useCallback(() => setSetupOpened(true), [])
+  const closeSetup = useCallback(() => setSetupOpened(false), [])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [banks, setBanks] = useState<Bank[]>([])
   const [categories, setCategories] = useState<Category[]>(info.categories)
@@ -119,18 +137,28 @@ export function AppProvider({ info, children, onTheme }: { info: InitInfo; child
   const setSetting = useCallback(async (key: string, value: string) => {
     try {
       const next = await api.setSetting(key, value)
-      setSettings(next)
+      takeSettings(next)
       if (key === 'theme') onTheme(value === 'dark' ? 'dark' : 'light')
     } catch (e) {
       fail(e)
     }
-  }, [fail, onTheme])
+  }, [fail, onTheme, takeSettings])
 
   const dataChanged = useCallback(() => {
     setDataVersion((v) => v + 1)
     void refreshAccounts()
     void refreshBanks()
   }, [refreshAccounts, refreshBanks])
+
+  const finishSetup = useCallback(async (choice: SetupChoice) => {
+    try {
+      takeSettings(await api.finishSetup(choice))
+      setSetupOpened(false)
+      dataChanged()
+    } catch (e) {
+      fail(e)
+    }
+  }, [takeSettings, dataChanged, fail])
 
   // Exchange rates of the chosen source: downloaded again every day (checked at start and at each new day; a source chosen
   // in Settings is downloaded there at once, which checks it); the periods are drawn again with them.
@@ -177,6 +205,11 @@ export function AppProvider({ info, children, onTheme }: { info: InitInfo; child
     info,
     settings,
     setSetting,
+    region,
+    setup,
+    openSetup,
+    closeSetup,
+    finishSetup,
     categories,
     setCategories,
     tree,
@@ -202,7 +235,7 @@ export function AppProvider({ info, children, onTheme }: { info: InitInfo; child
     view,
     takeView,
     askScope,
-  }), [info, settings, setSetting, categories, tree, category, tagData, tag, setTagData, accounts, refreshAccounts, banks, refreshBanks, dataFolder,
+  }), [info, settings, setSetting, region, setup, openSetup, closeSetup, finishSetup, categories, tree, category, tagData, tag, setTagData, accounts, refreshAccounts, banks, refreshBanks, dataFolder,
     logFile, dataVersion, dataChanged, notify, fail, page, go, view, takeView, askScope])
 
   return (

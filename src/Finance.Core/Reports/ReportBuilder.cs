@@ -61,7 +61,7 @@ public static class ReportBuilder
         Document(s.Title, $"{s.Transactions.Count} operation{(s.Transactions.Count == 1 ? "" : "s")} · amounts in {s.Currency}", generatedAt,
             col =>
             {
-                Part(col, s, options ?? new Options(), dateFormat, tables: true, charts: true);
+                Part(col, s, s.Transactions, options ?? new Options(), dateFormat, tables: true, charts: true);
                 if (s.Diagram.Nodes.Count > 0) col.Item().ShowEntire().Element(c => FlowBlock(c, s));
             });
 
@@ -98,18 +98,18 @@ public static class ReportBuilder
                 if (p.Analytics && r.Salary is { Gross: { } gross, Taxes: { } taxes })
                 {
                     col.Item().Text($"Your estimated gross salary is {Formatting.Money(gross.PerHour, r.Currency)} per hour, {Formatting.Money(gross.PerDay, r.Currency)} per working day, {Formatting.Money(gross.PerTwoWeeks, r.Currency)} per two weeks, {Formatting.Money(gross.PerMonth, r.Currency)} per month and {Formatting.Money(gross.PerYear, r.Currency)} per year.").FontSize(10);
-                    col.Item().Text($"Your estimated taxes are {Formatting.Money(taxes.PerHour, r.Currency)} per hour, {Formatting.Money(taxes.PerDay, r.Currency)} per working day, {Formatting.Money(taxes.PerTwoWeeks, r.Currency)} per two weeks, {Formatting.Money(taxes.PerMonth, r.Currency)} per month and {Formatting.Money(taxes.PerYear, r.Currency)} per year: {taxes.Rate.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}% of the gross salary.").FontSize(10);
+                    col.Item().Text($"Your estimated taxes are {Formatting.Money(taxes.PerHour, r.Currency)} per hour, {Formatting.Money(taxes.PerDay, r.Currency)} per working day, {Formatting.Money(taxes.PerTwoWeeks, r.Currency)} per two weeks, {Formatting.Money(taxes.PerMonth, r.Currency)} per month and {Formatting.Money(taxes.PerYear, r.Currency)} per year: {Formatting.Percent(taxes.Rate.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture))} of the gross salary.").FontSize(10);
                 }
                 foreach (var bank in r.Banks)
                 {
                     col.Item().PaddingTop(4).Text(bank.Native == bank.Currency ? $"{bank.Name} · {bank.Currency}" : $"{bank.Name} · {bank.Native} → {bank.Currency}").FontSize(14).SemiBold();
-                    Part(col, bank.Summary, o, dateFormat, tables: p.Statements, charts: p.Analytics);
+                    Part(col, bank.Summary, bank.Summary.Transactions, o, dateFormat, tables: p.Statements, charts: p.Analytics);
                 }
                 if (ShowsGlobal(r))
                 {
                     col.Item().PageBreak();
                     col.Item().Text($"All banks · {r.Currency}").FontSize(14).SemiBold();
-                    Part(col, r.Global, o, dateFormat, tables: false, charts: p.Analytics);
+                    Part(col, r.Global, [.. r.Banks.SelectMany(b => b.Summary.Transactions)], o, dateFormat, tables: false, charts: p.Analytics);
                     col.Item().ShowEntire().Element(c => ConversionBlock(c, r.Conversion, dateFormat));
                 }
             }
@@ -235,7 +235,8 @@ public static class ReportBuilder
     }
 
     /// <summary>One currency's totals, then its statements and its charts (each when asked).</summary>
-    private static void Part(ColumnDescriptor col, PeriodSummary s, Options o, string dateFormat, bool tables, bool charts)
+    /// <param name="operations">The operations the charts are drawn from: every bank's for all of them together (its summary holds only totals).</param>
+    private static void Part(ColumnDescriptor col, PeriodSummary s, IReadOnlyList<TransactionView> operations, Options o, string dateFormat, bool tables, bool charts)
     {
         bool IsMove(TransactionView t) => Categories.Get(t.CategoryId).Kind == CategoryKind.Transfer;
         // Same split as the screen: every income in its own table (the earned part of an investment coming back
@@ -278,7 +279,7 @@ public static class ReportBuilder
         Pie(col, "Income", o.PieShowAll ? s.IncomePie : SummaryService.FoldPie(s.IncomePie), s.Currency, "No income in this period.");
         Pie(col, "Tags", o.PieShowAll ? s.TagPie : SummaryService.FoldPie(s.TagPie), s.Currency, "No tagged expenses in this period.");
         col.Item().ShowEntire().Element(c => SeriesBlock(c, s));
-        col.Item().ShowEntire().Element(c => LinesBlock(c, s, byCategory, o.TopLevelCategories));
+        col.Item().ShowEntire().Element(c => LinesBlock(c, s, operations, byCategory, o.TopLevelCategories));
     }
 
     /// <summary>
@@ -308,7 +309,7 @@ public static class ReportBuilder
             }
             col.Item().Table(table =>
             {
-                table.ColumnsDefinition(d => { d.RelativeColumn(2.2f); d.RelativeColumn(1.1f); d.RelativeColumn(0.8f); d.RelativeColumn(2.4f); d.RelativeColumn(2.4f); d.RelativeColumn(2.2f); });
+                table.ColumnsDefinition(d => { d.RelativeColumn(1.9f); d.RelativeColumn(1.1f); d.RelativeColumn(1f); d.RelativeColumn(2.25f); d.RelativeColumn(2.25f); d.RelativeColumn(2.6f); });
                 foreach (var h in new[] { "Bank", "Currency", "Operations", "Earnings", "Expenses", "Rate (lowest to highest)" })
                     table.Cell().PaddingBottom(4).Text(h).FontSize(7.5f).SemiBold().FontColor(Palette.InkSecondary);
                 foreach (var l in c.Lines)
@@ -318,7 +319,7 @@ public static class ReportBuilder
                     table.Cell().Text(l.Operations.ToString(CultureInfo.InvariantCulture)).FontSize(8);
                     table.Cell().Text($"{Formatting.Money(l.Earnings, l.From)} = {Formatting.Money(l.ConvertedEarnings, l.To)}").FontSize(8).EnableFontFeature("tnum");
                     table.Cell().Text($"{Formatting.Money(l.Expenses, l.From)} = {Formatting.Money(l.ConvertedExpenses, l.To)}").FontSize(8).EnableFontFeature("tnum");
-                    table.Cell().Text(l.LowestRate is { } lo ? $"1 {l.From} = {lo.ToString("0.######", CultureInfo.InvariantCulture)}{(l.HighestRate != lo ? " to " + l.HighestRate!.Value.ToString("0.######", CultureInfo.InvariantCulture) : "")} {l.To}" : "-").FontSize(8);
+                    table.Cell().Text(l.LowestRate is { } lo ? $"1 {l.From} = {Formatting.Number(lo.ToString("0.######", CultureInfo.InvariantCulture))}{(l.HighestRate != lo ? " to " + Formatting.Number(l.HighestRate!.Value.ToString("0.######", CultureInfo.InvariantCulture)) : "")} {l.To}" : "-").FontSize(8);
                 }
             });
             foreach (var l in c.Lines.Where(l => l.Unconverted > 0))
@@ -341,7 +342,7 @@ public static class ReportBuilder
                 r.RelativeItem().AlignBottom().Text(t =>
                 {
                     t.Span(title).SemiBold().FontSize(10.5f);
-                    t.Span($"   {count.ToString("N0", Formatting.English)}").FontSize(9).FontColor(Palette.InkMuted).EnableFontFeature("tnum");
+                    t.Span($"   {Formatting.Number(count.ToString("N0", Formatting.English))}").FontSize(9).FontColor(Palette.InkMuted).EnableFontFeature("tnum");
                 });
                 var per = s.Granularity == Granularity.Month ? "this month" : s.Granularity == Granularity.Year ? "this year" : "over the period";
                 r.AutoItem().Column(c =>
@@ -472,7 +473,7 @@ public static class ReportBuilder
         });
     }
 
-    private static string Percent(double? share) => share is { } v ? $"{Math.Round(v * 100):0}%" : "-";
+    private static string Percent(double? share) => share is { } v ? Formatting.Percent($"{Math.Round(v * 100):0}") : "-";
 
     /// <summary>The subscription burden (recurring payments, rent excluded) and the share of earnings spent.</summary>
     private static void Ratios(IContainer container, PeriodSummary s)
@@ -525,7 +526,7 @@ public static class ReportBuilder
                             r.ConstantItem(5);
                             r.RelativeItem().Text(sl.Label).FontSize(size).ClampLines(1);
                             r.ConstantItem(90).AlignRight().Text(Formatting.Money(sl.Amount, currency)).FontSize(size).EnableFontFeature("tnum");
-                            r.ConstantItem(50).AlignRight().Text((sl.Share * 100).ToString("0.00", CultureInfo.InvariantCulture) + "%").FontSize(size).FontColor(Palette.InkSecondary).EnableFontFeature("tnum");
+                            r.ConstantItem(50).AlignRight().Text(Formatting.Percent((sl.Share * 100).ToString("0.00", CultureInfo.InvariantCulture))).FontSize(size).FontColor(Palette.InkSecondary).EnableFontFeature("tnum");
                         });
                     }
                 });
@@ -565,9 +566,9 @@ public static class ReportBuilder
     /// them at first: the five largest categories and their total. The legend gives every line's amount and the total of
     /// every expense.
     /// </summary>
-    private static void LinesBlock(IContainer container, PeriodSummary s, List<Slice> categories, bool topLevel)
+    private static void LinesBlock(IContainer container, PeriodSummary s, IReadOnlyList<TransactionView> operations, List<Slice> categories, bool topLevel)
     {
-        var lines = SvgCharts.CategoryLines(s, categories, topLevel);
+        var lines = SvgCharts.CategoryLines(s, operations, categories, topLevel);
         container.Border(0.6f).BorderColor(Palette.Hairline).CornerRadius(8).Padding(12).Column(col =>
         {
             col.Item().Text($"Expenses per category, per {lines.Unit}").SemiBold().FontSize(10);

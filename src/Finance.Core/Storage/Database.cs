@@ -44,6 +44,8 @@ public sealed class Database : IDisposable
     {
         var version = Convert.ToInt32(Scalar("PRAGMA user_version"), CultureInfo.InvariantCulture);
         if (version > SchemaVersion) throw new InvalidOperationException("The data file was created by a newer version of the app.");
+        // A new database: the installation steps (the region) are still to be done.
+        var created = version < 1;
         if (version < 1)
         {
             Exec("""
@@ -279,6 +281,7 @@ public sealed class Database : IDisposable
                 Exec("UPDATE banks SET date_format = $f WHERE id = $id", ("$f", (int)Parsing.BankDates.Default(b.Country, b.System)), ("$id", b.Id));
             Exec("PRAGMA user_version = 19;");
         }
+        if (created) SetSetting(Services.RegionSetup.DueSetting, "true");
     }
 
     // ---------------------------------------------------------------- helpers

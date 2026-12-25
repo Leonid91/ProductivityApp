@@ -38,6 +38,54 @@ public class FormattingTests
     }
 
     [Theory]
+    [InlineData(1234567.5, "EUR", false, "1\u00A0234\u00A0567,50\u00A0€")]
+    [InlineData(-45.2, "CAD", false, "−45,20\u00A0$")]
+    [InlineData(2140.55, "CHF", true, "+2\u00A0140,55\u00A0Fr.")]
+    public void Money_FrenchWayOfWritingAmounts_PutsACommaAndTheSymbolAfter(double value, string currency, bool sign, string written)
+    {
+        using var _ = Formatting.WriteAmounts("1 234,50");
+
+        var result = Formatting.Money((decimal)value, currency, sign);
+
+        Assert.Equal(written, result);
+    }
+
+    [Theory]
+    [InlineData("1,234.50", "88.50%")]
+    [InlineData("1 234,50", "88,50\u00A0%")]
+    public void Percent_EachWayOfWritingAmounts_WritesTheShareThatWay(string format, string written)
+    {
+        using var _ = Formatting.WriteAmounts(format);
+
+        var result = Formatting.Percent("88.50");
+
+        Assert.Equal(written, result);
+    }
+
+    [Theory]
+    [InlineData("1,234.50", "$1,000")]
+    [InlineData("1 234,50", "1\u00A0000\u00A0$")]
+    public void Money_Whole_HasNoDecimals(string format, string written)
+    {
+        using var _ = Formatting.WriteAmounts(format);
+
+        var result = Formatting.Money(1000m, "CAD", whole: true);
+
+        Assert.Equal(written, result);
+    }
+
+    [Fact]
+    public void WriteAmounts_OnceDisposed_WritesAsBefore()
+    {
+        Formatting.WriteAmounts("1 234,50").Dispose();
+
+        var result = Formatting.Money(1234.5m, "EUR");
+
+        Assert.Equal("€1,234.50", result);
+    }
+
+    [Theory]
+    [InlineData("DD/MM/YYYY", "03/10/2025")]
     [InlineData("DD month YYYY", "03 October 2025")]
     [InlineData("MM/DD/YYYY", "10/03/2025")]
     public void FormatDate_ChosenDateFormat_WritesTheDateThatWay(string format, string written)

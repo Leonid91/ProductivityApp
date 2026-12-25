@@ -4,6 +4,7 @@ using System.Text;
 using ProductivityApp.Finance.IntegrationTests.Infrastructure;
 using ProductivityApp.Finance.Model;
 using ProductivityApp.Finance.Services;
+using ProductivityApp.Finance.Storage;
 using ProductivityApp.Finance.Testing;
 
 namespace ProductivityApp.Finance.IntegrationTests.Services;
@@ -36,6 +37,33 @@ public sealed class HolidaysTests : IDisposable
         holidays.Save("us", Utf8(HolidayFiles.OpmIcs), Downloaded);
         holidays.Save("fr", Utf8(HolidayFiles.FranceJson), Downloaded);
         return holidays;
+    }
+
+    // ---------------------------------------------------------------------------------- the holidays inside the app
+
+    [Theory]
+    [InlineData("ca")]
+    [InlineData("qc")]
+    [InlineData("us")]
+    [InlineData("fr")]
+    public void Of_TheAppsOwnCalendars_HaveHolidaysWithNothingDownloaded(string id)
+    {
+        var holidays = new Holidays(_store.Db, bundled: BundledDownloads.App);
+
+        var days = holidays.Of(id);
+
+        Assert.Contains(days, h => h.Day == new DateOnly(2026, 12, 25));
+    }
+
+    [Fact]
+    public void Of_CalendarWhoseAddressWasChanged_TakesNothingFromInsideTheApp()
+    {
+        var holidays = new Holidays(_store.Db, bundled: BundledDownloads.App);
+        holidays.SaveCalendar("fr", "France", "https://example.com/{year}.json");
+
+        var days = holidays.Of("fr");
+
+        Assert.Empty(days);
     }
 
     // ------------------------------------------------------------------------------------------------ the calendars

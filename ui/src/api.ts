@@ -11,7 +11,7 @@ export type Verification = 'verified' | 'mismatch' | 'noBalances' | 'noTransacti
 /** parentId: the category it is nested in (null at the top); color: '#rrggbb' or null; builtIn: comes with the app (cannot be deleted). */
 export interface Category { id: string; name: string; kind: CategoryKind; icon: string; parentId: string | null; color: string | null; builtIn: boolean }
 
-export type Settings = Record<'currency' | 'dateFormat' | 'theme' | 'reportsFolder' | 'periodTransfers' | 'calendarHideCardPayments' | 'calendarHideTransfers' | 'calendarHideInvestments' | 'pieShowAllCategories' | 'pieShowAllBrands' | 'chartsTopLevel', string> & Record<string, string>
+export type Settings = Record<'region' | 'setupDue' | 'newBankSystem' | 'amountFormat' | 'currency' | 'dateFormat' | 'theme' | 'reportsFolder' | 'periodTransfers' | 'calendarHideCardPayments' | 'calendarHideTransfers' | 'calendarHideInvestments' | 'pieShowAllCategories' | 'pieShowAllBrands' | 'chartsTopLevel', string> & Record<string, string>
 
 /** A tag the person made; operations counts the operations that carry it themselves (not through a category). */
 export interface Tag { id: number; name: string; color: string | null; operations: number }
@@ -43,12 +43,21 @@ export function accountKinds(system: string): { value: AccountKind; label: strin
     : [{ value: 'bank', label: 'Chequing account' }, { value: 'savings', label: 'Savings account' }, { value: 'creditCard', label: 'Credit card' }]
 }
 
+/** What a region proposes in the installation steps; ratesSource: the layout of its central bank's file. */
+export interface RegionPreset {
+  id: string; name: string; currency: string; ratesSource: string; system: BankingSystem; dateFormat: string; amountFormat: string
+  calendarFirstDay: string; weekendDays: string; hoursPerWeek: string; holidays: string[]; banks: string[]
+}
+/** What was chosen in the installation steps: settings, calendars of holidays (ids), banks (names). */
+export interface SetupChoice { settings: Partial<Settings>; holidays: string[]; banks: string[] }
+
 export interface InitInfo {
   version: string
   settings: Settings
   categories: Category[]
   tags: TagData
   dateFormats: string[]
+  regions: RegionPreset[]
   ocrAvailable: boolean
   nonClientRegions: boolean
   /** The window has the system's own title bar and edges (macOS, Linux): the interface draws none. */
@@ -409,6 +418,8 @@ export const api = {
     drag: () => invoke<null>('window.drag'),
     resize: (edge: string) => invoke<null>('window.resize', { edge }),
   },
+  /** The installation steps finished. */
+  finishSetup: (choice: SetupChoice) => invoke<Settings>('setup.finish', { choice }),
   setSetting: (key: string, value: string) => invoke<Settings>('settings.set', { key, value }),
   periods: {
     index: (currency?: string) => invoke<PeriodIndex>('periods.index', { currency }),

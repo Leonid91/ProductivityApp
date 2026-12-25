@@ -31,18 +31,20 @@ public sealed class RatesFileException(string message) : Exception(message);
 /// European Central Bank by default, the Bank of Canada, or any other address giving a file in one of their layouts).
 /// The whole history is downloaded once a day and kept as the bank's own file (see <see cref="DownloadStore"/>) with
 /// the copy downloaded before it, used when the latest one is missing or cannot be read; nothing older is kept. A copy
-/// is read once, when first used, and kept in memory.
+/// is read once, when first used, and kept in memory. Before the first download and without the Internet, the copy that
+/// came with the app is used (see <see cref="BundledDownloads"/>).
 /// <para>An amount is converted at the rate of its own day; on a weekend or holiday (no rate published), at the last
-/// rate published before it. Two currencies other than the source's own go through it: 1 CAD in USD with the European
+/// rate published before it; on a day after the copy in use (no newer one could be downloaded), at the last rate it
+/// holds. Only a day to come has no rate. Two currencies other than the source's own go through it: 1 CAD in USD with the European
 /// Central Bank is (USD per euro) ÷ (CAD per euro), the same day. Every converted amount is rounded to the cent; totals
 /// add the rounded amounts.</para>
 /// </summary>
-public sealed class ExchangeRates(Database db, Func<string?>? sourceSetting = null)
+public sealed class ExchangeRates(Database db, Func<string?>? sourceSetting = null, BundledDownloads? bundled = null)
 {
     /// <summary>A file of rates larger than this is refused (the European Central Bank's whole history is under 1 MB zipped, the Bank of Canada's about 4 MB).</summary>
     public const int MaxDownloadBytes = 32 * 1024 * 1024;
 
-    private readonly DownloadStore _store = new(db.DownloadsFolder);
+    private readonly DownloadStore _store = new(db.DownloadsFolder, bundled);
 
     /// <summary>Each source's copy in use, read from its file: each currency's rates as text (units of the currency per unit of the base), read into numbers when used.</summary>
     private readonly Dictionary<string, (Dictionary<string, string> Raw, bool FromPrevious, DateOnly Until)> _copies = new(StringComparer.Ordinal);
@@ -65,8 +67,8 @@ public sealed class ExchangeRates(Database db, Func<string?>? sourceSetting = nu
 
     /// <summary>
     /// The rates of a source as its copy in use gives them, and the last day they hold: the day the copy was downloaded
-    /// (or its newest rate, when later). Up to that day, a day without a rate of its own (a weekend, a holiday) takes the
-    /// last rate published before it; after it, no rate is known yet (the central bank has not published it).
+    /// (or its newest rate, when later). A day without a rate of its own (a weekend, a holiday, a day after the copy) takes
+    /// the last rate published before it; a day to come has none (the central bank has not published it).
     /// </summary>
     private (Dictionary<string, string> Raw, bool FromPrevious, DateOnly Until) Loaded(RateSource source)
     {
@@ -76,13 +78,13 @@ public sealed class ExchangeRates(Database db, Func<string?>? sourceSetting = nu
             // The latest copy, or the one before it when the latest is missing or cannot be read.
             var bank = CentralBank.Find(source.Format);
             var loaded = (Raw: new Dictionary<string, string>(), FromPrevious: false, Until: DateOnly.MinValue);
-            foreach (var (copy, i) in Copies(source).Take(DownloadStore.Kept).Select((c, i) => (c, i)))
+            foreach (var (copy, i) in _store.ToRead(DownloadStore.ExchangeRates, source.Name, source.Format).Select((c, i) => (c, i)))
             {
                 var file = copy.Files.FirstOrDefault(f => f.StartsWith("rates.", StringComparison.Ordinal));
                 if (file is null) continue;
                 try
                 {
-                    var (series, _) = Parse(File.ReadAllBytes(Path.Combine(copy.Folder, file)), bank);
+                    var (series, _) = Parse(copy.Read(file), bank);
                     if (series.Count == 0 || !series.Values.All(Readable)) continue;
                     var newest = Newest(series) is { } n ? DateOnly.ParseExact(n, "yyyy-MM-dd", CultureInfo.InvariantCulture) : copy.Day;
                     loaded = (series, i > 0, newest > copy.Day ? newest : copy.Day);
@@ -252,8 +254,8 @@ public sealed class ExchangeRates(Database db, Func<string?>? sourceSetting = nu
 
     private (decimal PerBase, DateOnly Day)? PerBase(RateSource source, string currency, DateOnly day)
     {
-        // A day after the rates in use: not published yet (the rate of a day before it would be a guess).
-        if (day > Loaded(source).Until) return null;
+        // A day to come: not published yet.
+        if (day > Loaded(source).Until && day > DateOnly.FromDateTime(DateTime.Now)) return null;
         if (currency == source.Base) return (1m, day);
         if (Series(source, currency) is not { } s) return null;
         var i = Array.BinarySearch(s.Days, day);

@@ -131,7 +131,7 @@ public sealed class ReportBuilderTests : IDisposable
         for (var i = 0; i < categories.Length; i++) store.Enter(account, $"2026-0{i + 1}-10", -(100m - i * 10), "Shop " + i, categories[i]);
         var year = store.Summarize(new(2026, 1, 1), new(2026, 12, 31), Granularity.Year);
 
-        var lines = SvgCharts.CategoryLines(year, year.ByTopCategory, topLevel: true);
+        var lines = SvgCharts.CategoryLines(year, year.Transactions, year.ByTopCategory, topLevel: true);
 
         Assert.Equal("month", lines.Unit);
         Assert.Equal(12, lines.Labels.Length);
@@ -139,6 +139,19 @@ public sealed class ReportBuilderTests : IDisposable
         Assert.Equal(100 + 90 + 80 + 70 + 60, lines.Lines[0].Values.Sum(), 6);
         Assert.Equal(100, lines.Lines[1].Values[0], 6);
         Assert.DoesNotContain(lines.Lines, l => l.Values.Sum() == 50);
+    }
+
+    [Fact]
+    public async Task Build_AllBanksTogether_DrawsTheirExpensesOnTheScaleOfTheirAmounts()
+    {
+        var other = _store.AddAccountAt(_store.AddBank("Northwind Bank"));
+        _store.Enter(other, "2026-03-11", -3400m, "Garage", "transport");
+
+        var text = await TextOf(ReportBuilder.Build(March(), "YYYY-MM-DD", Made, new ReportBuilder.Options()));
+
+        // The scale of each chart of the last part, "All banks": "$4,000" at its top, not the few dollars of an empty one.
+        var all = text[text.LastIndexOf("Expenses per category, per day", StringComparison.Ordinal)..];
+        Assert.Contains("$4,000", all);
     }
 
     [Fact]

@@ -265,7 +265,7 @@ export function DraftCard({ draft: initial, onDone }: { draft: Draft; onDone: (s
     void choose('new', kind, b)
   }
 
-  const system = accountId === 'new' ? banks.find((b) => b.id === bankId)?.system ?? 'northAmerica' : 'northAmerica'
+  const system = accountId === 'new' ? banks.find((b) => b.id === bankId)?.system ?? settings.newBankSystem : 'northAmerica'
   const kindLabel = (k: AccountKind, s = system) => accountKinds(s).find((x) => x.value === k)?.label ?? k
   const read = draft.dateFormat !== null
   const chosen = read && !draft.dateFormatMismatch && accountId !== '' && (accountId !== 'new' || (kind !== '' && bankId !== '' && (bankId !== 'new' || bankName.trim() !== '')))

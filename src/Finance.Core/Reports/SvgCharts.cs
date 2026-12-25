@@ -62,7 +62,7 @@ public static class SvgCharts
             var v = niceMax * i / 4;
             var y = top + plotH - plotH * i / 4;
             sb.Append($"<line x1=\"{F(left)}\" x2=\"{F(width - right)}\" y1=\"{F(y)}\" y2=\"{F(y)}\" stroke=\"{(i == 0 ? "#d6d5d0" : "#eeede9")}\" stroke-width=\"0.5\"/>");
-            sb.Append($"<text x=\"{F(left - 6)}\" y=\"{F(y + 2.5)}\" font-size=\"7\" fill=\"{Palette.InkMuted}\" text-anchor=\"end\">{Escape(Formatting.Money(decimal.Round((decimal)v), currency).Replace(".00", ""))}</text>");
+            sb.Append($"<text x=\"{F(left - 6)}\" y=\"{F(y + 2.5)}\" font-size=\"7\" fill=\"{Palette.InkMuted}\" text-anchor=\"end\">{Escape(Formatting.Money((decimal)v, currency, whole: true))}</text>");
         }
         if (bars.Count > 0)
         {
@@ -102,7 +102,7 @@ public static class SvgCharts
     /// and of the five together, one point a day for a period within one month, else one a month (the screen's axis).
     /// Nested categories count in their first-level one when <paramref name="topLevel"/>.
     /// </summary>
-    public static LineSet CategoryLines(PeriodSummary s, IReadOnlyList<Slice> categories, bool topLevel)
+    public static LineSet CategoryLines(PeriodSummary s, IReadOnlyList<TransactionView> operations, IReadOnlyList<Slice> categories, bool topLevel)
     {
         var from = DateOnly.ParseExact(s.From, "yyyy-MM-dd", CultureInfo.InvariantCulture);
         var to = DateOnly.ParseExact(s.To, "yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -114,7 +114,7 @@ public static class SvgCharts
         var top = categories.Take(5).Select(c => c.Key).ToList();
         var values = top.ToDictionary(k => k, _ => new double[points.Count], StringComparer.Ordinal);
         var together = new double[points.Count];
-        foreach (var t in s.Transactions)
+        foreach (var t in operations)
         {
             // Expenses only, in the currency of the period (an operation without a rate for its day is outside every total).
             if (t.Amount >= 0 || Model.Categories.IsTransfer(t.CategoryId) || t.Currency != s.Currency) continue;
@@ -146,7 +146,7 @@ public static class SvgCharts
             var v = niceMax * i / 4;
             var y = top + plotH - plotH * i / 4;
             sb.Append($"<line x1=\"{F(left)}\" x2=\"{F(width - right)}\" y1=\"{F(y)}\" y2=\"{F(y)}\" stroke=\"{(i == 0 ? "#d6d5d0" : "#eeede9")}\" stroke-width=\"0.5\"/>");
-            sb.Append($"<text x=\"{F(left - 6)}\" y=\"{F(y + 2.5)}\" font-size=\"7\" fill=\"{Palette.InkMuted}\" text-anchor=\"end\">{Escape(Formatting.Money(decimal.Round((decimal)v), currency).Replace(".00", ""))}</text>");
+            sb.Append($"<text x=\"{F(left - 6)}\" y=\"{F(y + 2.5)}\" font-size=\"7\" fill=\"{Palette.InkMuted}\" text-anchor=\"end\">{Escape(Formatting.Money((decimal)v, currency, whole: true))}</text>");
         }
         var n = set.Labels.Length;
         double X(int i) => n == 1 ? left + plotW / 2 : left + plotW * i / (n - 1);

@@ -5,7 +5,7 @@ namespace ProductivityApp.Finance.Parsing;
 internal enum SummaryKind { None, Opening, Closing, BalanceAsOf, Intermediate, Total }
 
 /// <summary>French and English wording found on bank and card statements. All entries are folded (upper case, no accents).</summary>
-internal static class Keywords
+internal static partial class Keywords
 {
     public static readonly string[] Opening =
     [
@@ -49,6 +49,13 @@ internal static class Keywords
         "EPARGNE", "SAVINGS", "INTERET ELEVE", "HIGH INTEREST", "HIGH-INTEREST", "CELI", "TFSA", "REER", "RRSP", "LIVRET", "COMPTE A TERME",
         "PLACEMENT", "INVESTMENT ACCOUNT",
     ];
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\bLIV\b|\bLDDS\b|\bL\.?E\.?[LP]\b|\bP\.?E\.?L\b|\bC\.?E\.?L\b")]
+    private static partial System.Text.RegularExpressions.Regex SavingsBooks();
+
+    /// <summary>A folded account title names a savings account, in full or by the abbreviations of the French savings books
+    /// ("LIV.A EN CPTE", "L.E.P.", "PEL").</summary>
+    public static bool NamesSavings(string foldedTitle) => ContainsAny(foldedTitle, Savings) || SavingsBooks().IsMatch(foldedTitle);
 
     public static readonly string[] IncomeHints =
     [

@@ -24,11 +24,12 @@ public sealed class HolidaysFileException(string message) : Exception(message);
 /// <summary>
 /// The calendars of public holidays of Definitions > Holidays. Each one is downloaded about once a month (an ICS
 /// calendar or a JSON file; an address with "{year}" is downloaded for this year, the ten before it and the next one)
-/// and kept with the copy downloaded before it, used when the latest one cannot be read; nothing older is kept. The
+/// and kept with the copy downloaded before it, used when the latest one cannot be read; nothing older is kept. Before the
+/// first download and without the Internet, the copy that came with the app is used (see <see cref="BundledDownloads"/>). The
 /// holidays of the checked calendars, together, are shown on the calendar and are not business days; nor are the
 /// weekend days chosen (Saturday and Sunday by default).
 /// </summary>
-public sealed class Holidays(Database db, Func<string?>? weekendSetting = null, Func<string?>? hoursSetting = null)
+public sealed class Holidays(Database db, Func<string?>? weekendSetting = null, Func<string?>? hoursSetting = null, BundledDownloads? bundled = null)
 {
     /// <summary>A calendar is downloaded again when its last download is this many days old (holidays change rarely).</summary>
     public const int RefreshDays = 30;
@@ -52,7 +53,7 @@ public sealed class Holidays(Database db, Func<string?>? weekendSetting = null, 
     private const string YearMark = "{year}";
 
     private List<HolidayCalendar>? _calendars;
-    private readonly DownloadStore _store = new(db.DownloadsFolder);
+    private readonly DownloadStore _store = new(db.DownloadsFolder, bundled);
     /// <summary>Each calendar's holidays, read from its files, and whether they come from the download before the latest.</summary>
     private readonly Dictionary<string, (Holiday[] Days, bool FromPrevious)> _loaded = new(StringComparer.Ordinal);
     private readonly Lock _gate = new();
@@ -108,12 +109,12 @@ public sealed class Holidays(Database db, Func<string?>? weekendSetting = null, 
             if (_loaded.TryGetValue(id, out var known)) return known;
             var c = Calendars().FirstOrDefault(x => x.Id == id);
             var loaded = (Days: Array.Empty<Holiday>(), FromPrevious: false);
-            foreach (var (copy, i) in (c is null ? [] : Copies(c)).Take(DownloadStore.Kept).Select((x, i) => (x, i)))
+            foreach (var (copy, i) in (c is null ? [] : _store.ToRead(DownloadStore.Holidays, c.Location, BundledId(c))).Select((x, i) => (x, i)))
             {
                 try
                 {
                     var days = copy.Files.Where(f => f.StartsWith("holidays", StringComparison.Ordinal))
-                        .SelectMany(f => Parse(File.ReadAllBytes(Path.Combine(copy.Folder, f)))).Distinct().OrderBy(h => h.Day).ThenBy(h => h.Name, StringComparer.Ordinal).ToArray();
+                        .SelectMany(f => Parse(copy.Read(f))).Distinct().OrderBy(h => h.Day).ThenBy(h => h.Name, StringComparer.Ordinal).ToArray();
                     if (days.Length == 0) continue;
                     loaded = (days, i > 0);
                     break;
@@ -121,12 +122,15 @@ public sealed class Holidays(Database db, Func<string?>? weekendSetting = null, 
                 catch (Exception e) when (e is HolidaysFileException or IOException or JsonException or FormatException or DecoderFallbackException or UnauthorizedAccessException)
                 {
                     // Not readable: the download before it is used.
-                    ProductivityApp.Finance.Services.Diagnostics.Report($"Holidays.Load {id} {copy.Folder}", e);
+                    ProductivityApp.Finance.Services.Diagnostics.Report($"Holidays.Load {id} {copy.Where}", e);
                 }
             }
             return _loaded[id] = loaded;
         }
     }
+
+    /// <summary>The calendar that came with the app at the same address, null for an address of the person's own.</summary>
+    private static string? BundledId(HolidayCalendar c) => HolidayCalendar.Defaults.FirstOrDefault(d => d.Url == c.Url)?.Id;
 
     /// <summary>What a calendar's holidays are, as one text (to see whether a download changed them).</summary>
     private static string Signature(IEnumerable<Holiday> days) => string.Join(";", days.Select(h => $"{h.Day:yyyy-MM-dd}={h.Name}{(h.Observed ? "*" : "")}"));

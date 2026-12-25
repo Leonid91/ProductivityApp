@@ -220,11 +220,17 @@ public static partial class PdfReader
     private static Word FromPdf(UglyToad.PdfPig.Content.Word w, double pageHeight)
     {
         var box = w.BoundingBox;
-        if (box.Height >= 0.5 || w.Letters.Count == 0) return new Word(w.Text.Trim(), box.Left, box.Right, pageHeight - box.Top, pageHeight - box.Bottom);
+        var bold = w.Letters.Count > 0 && w.Letters.All(l => IsBold(l.FontName));
+        if (box.Height >= 0.5 || w.Letters.Count == 0) return new Word(w.Text.Trim(), box.Left, box.Right, pageHeight - box.Top, pageHeight - box.Bottom) { Bold = bold };
         var size = w.Letters.Max(l => l.PointSize);
         var baseline = w.Letters.Average(l => l.StartBaseLine.Y);
-        return WithHeight(w.Text.Trim(), box.Left, box.Right, pageHeight - baseline, size);
+        return WithHeight(w.Text.Trim(), box.Left, box.Right, pageHeight - baseline, size) with { Bold = bold };
     }
+
+    /// <summary>A bold font, by its name in the PDF ("ABCDEF+Arial-BoldMT", "Lato-Black", "Frutiger-DemiBold").</summary>
+    internal static bool IsBold(string? font) =>
+        font is not null && (font.Contains("Bold", StringComparison.OrdinalIgnoreCase) || font.Contains("Black", StringComparison.OrdinalIgnoreCase)
+            || font.Contains("Heavy", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>A word printed at <paramref name="size"/> points on a baseline (from the top of the page): the box of its letters.</summary>
     internal static Word WithHeight(string text, double left, double right, double baseline, double size)

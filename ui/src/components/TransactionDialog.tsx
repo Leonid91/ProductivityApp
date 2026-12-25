@@ -7,6 +7,7 @@ import { DatePicker } from '@mui/x-date-pickers/DatePicker'
 import dayjs, { type Dayjs } from 'dayjs'
 import { api, type TransactionView } from '../api'
 import { useApp } from '../AppContext'
+import { typedAmount } from '../currency'
 import { today } from '../format'
 import { CategorySelect, ConfirmDialog } from './common'
 
@@ -40,12 +41,12 @@ export function TransactionDialog({ open, tx, brands, defaultDate, onClose }: {
     if (tx) {
       setDate(dayjs(tx.date))
       setDirection(tx.amount < 0 ? 'out' : 'in')
-      setAmount(Math.abs(tx.amount).toFixed(2))
+      setAmount(typedAmount(Math.abs(tx.amount)))
       setBrand(tx.brand)
       setCategoryId(tx.categoryId)
       setAccountId(tx.accountId)
       setNote(tx.note)
-      setEarned(tx.earned ? tx.earned.toFixed(2) : '')
+      setEarned(tx.earned ? typedAmount(tx.earned) : '')
     } else {
       setDate(dayjs(defaultDate ?? today()))
       setDirection('out')
@@ -60,7 +61,7 @@ export function TransactionDialog({ open, tx, brands, defaultDate, onClose }: {
   // A new operation goes in the first account unless another is chosen.
   useEffect(() => { if (open && !tx && accountId === '' && accounts.length) setAccountId(accounts[0].id) }, [open, tx, accountId, accounts])
 
-  const value = Number(amount.replace(',', '.'))
+  const value = Number(amount.replace(/\s/g, '').replace(',', '.'))
   const valid = date?.isValid() && Number.isFinite(value) && value > 0 && brand.trim().length > 0 && accountId !== ''
 
   // Exactly the same operation already that day (same amount, brand and account): said while typing, never refused
@@ -79,7 +80,7 @@ export function TransactionDialog({ open, tx, brands, defaultDate, onClose }: {
 
   // Money coming back from an investment (or a transfer in): the person may say how much of it was gain.
   const canEarn = direction === 'in' && category(categoryId).kind === 'transfer'
-  const earnedValue = earned.trim() === '' ? null : Number(earned.replace(',', '.'))
+  const earnedValue = earned.trim() === '' ? null : Number(earned.replace(/\s/g, '').replace(',', '.'))
   const earnedValid = !canEarn || earnedValue === null || (Number.isFinite(earnedValue) && earnedValue >= 0 && earnedValue <= value)
 
   const save = async () => {

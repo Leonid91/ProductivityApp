@@ -8,6 +8,8 @@ import { join, resolve } from 'node:path'
 // E2E_BROWSER=webkit: the interface in WebKit (Safari's engine, as in the macOS and Linux windows), see webkit.mjs.
 const { launch, sleep } = await import(process.env.E2E_BROWSER === 'webkit' ? '../Finance.AppDriver/webkit.mjs' : '../Finance.AppDriver/cdp.mjs')
 
+const { setUp } = await import('../Finance.AppDriver/setup.mjs')
+
 const [exe, samples, out] = process.argv.slice(2).map((path) => resolve(path))
 if (!exe || !samples || !out) { console.error('usage: run.mjs <exe> <samples> <out>'); process.exit(2) }
 const data = join(out, 'data')
@@ -147,7 +149,9 @@ await p.send('Page.addScriptToEvaluateOnNewDocument', { source: readable })
 await p.eval(readable)
 let failed = false
 try {
-  await p.waitFor(`document.querySelector('nav') !== null`)
+  // The installation steps, for Canada, with the days written out ("03 October 2025").
+  const now = new Date()
+  await setUp(p, { region: 'CA', dates: `${String(now.getDate()).padStart(2, '0')} ${now.toLocaleString('en-US', { month: 'long' })} ${now.getFullYear()}` })
   await p.engine('settings.set', { key: 'reportsFolder', value: reports })
   await sleep(600)
   await shot(p, '01-empty.png')

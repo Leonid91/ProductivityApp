@@ -10,19 +10,26 @@
 // other versions leave the folder, and the Windows program is also put in publish/.
 // latest.json is signed with the private key of ~/.productivityapp/update-signing-key.pem (or the file named by
 // PRODUCTIVITYAPP_SIGNING_KEY), whose public half is in UpdateKey.cs.
+// The exchange rates and holidays inside the app (src/Finance.Core/Assets/downloads.zip) are downloaded again first; without
+// the Internet, the ones already there stay. "downloads" does only that.
 // The interface must be built first (npm ci and npm run build in ui). Run from the repository root:
 //   dotnet run --project tools/Package -- [folder]
+//   dotnet run --project tools/Package -- downloads
 using System.Diagnostics;
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using ProductivityApp.Finance.Model;
 using ProductivityApp.Finance.Services;
+using ProductivityApp.Finance.Storage;
 
 var root = Directory.GetCurrentDirectory();
 var appProject = Path.Combine(root, "src", "Finance.App", "Finance.App.csproj");
 if (!File.Exists(appProject)) { Console.Error.WriteLine("Run this from the repository root."); return 1; }
+await Downloads(Path.Combine(root, "src", "Finance.Core", "Assets", "downloads.zip"));
+if (args is ["downloads"]) return 0;
 var output = Path.GetFullPath(args.Length > 0 ? args[0] : Path.Combine(root, "release"));
 var signingKeyFile = Environment.GetEnvironmentVariable("PRODUCTIVITYAPP_SIGNING_KEY") is { Length: > 0 } named ? named
     : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".productivityapp", "update-signing-key.pem");
@@ -76,6 +83,35 @@ File.Copy(Path.Combine(win, "ProductivityApp.exe"), Path.Combine(root, "publish"
 Directory.Delete(work, true);
 foreach (var f in Directory.EnumerateFiles(output).Order()) Console.WriteLine($"{Path.GetFileName(f),-52} {new FileInfo(f).Length / 1048576.0,7:0.0} MB");
 return 0;
+
+// The rates of every central bank the app reads and the holidays of every calendar it starts with, as the app downloads
+// them, into one ZIP; nothing is changed when one of them could not be downloaded.
+static async Task Downloads(string zip)
+{
+    var folder = Path.Combine(Path.GetTempPath(), "productivityapp-downloads-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        using var db = new Database(Path.Combine(folder, "downloads.db"));
+        var (rates, holidays) = (new ExchangeRates(db), new Holidays(db));
+        await Task.WhenAll(rates.UpdateAllAsync(force: true), holidays.UpdateAllAsync(force: true));
+        var errors = rates.Views().Where(v => v.Error is not null).Select(v => $"{v.Name}: {v.Error}")
+            .Concat(holidays.Views().Where(v => v.Error is not null).Select(v => $"{v.Location}: {v.Error}")).ToList();
+        if (errors.Count > 0)
+        {
+            Console.WriteLine($"downloads kept as they were ({string.Join(" ", errors)})");
+            return;
+        }
+        using var made = new MemoryStream();
+        BundledDownloads.Write(made, [.. RateSource.Defaults.Select(s => (DownloadStore.ExchangeRates, s.Format, rates.Copies(s)[0])),
+            .. HolidayCalendar.Defaults.Select(c => (DownloadStore.Holidays, c.Id, holidays.Copies(c)[0]))]);
+        await File.WriteAllBytesAsync(zip, made.ToArray());
+        Console.WriteLine($"downloads renewed: {made.Length / 1048576.0:0.0} MB");
+    }
+    finally
+    {
+        Directory.Delete(folder, true);
+    }
+}
 
 // The project's version, moved after the last committed one's when it is not above it (written in the project and README.md).
 string NextVersion()

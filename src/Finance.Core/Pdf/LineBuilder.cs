@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using ProductivityApp.Finance.Text;
 
 namespace ProductivityApp.Finance.Pdf;
 
@@ -30,7 +31,7 @@ public static partial class LineBuilder
         foreach (var l in lines)
         {
             var sorted = l.OrderBy(x => x.Left).ToList();
-            result.Add(new TextLine { Page = page.Number, Words = MergeSplitNumbers(sorted) });
+            result.Add(new TextLine { Page = page.Number, Words = JoinLeadingSigns(MergeSplitNumbers(sorted)) });
         }
         return result.OrderBy(x => x.Top).ToList();
     }
@@ -47,6 +48,28 @@ public static partial class LineBuilder
 
     [GeneratedRegex(@"^[.,]?\d")]
     private static partial Regex NumberTail();
+
+    /// <summary>
+    /// A sign printed apart before its amount ("+ 1 234,56", "- 78,90", as the Caisse d'Epargne does) joined to it: the
+    /// sign says which way the money goes. Only a sign standing at the start of a column (well apart from the word
+    /// before it), so the dash of a label ("FORFAIT - 12,00") stays a dash.
+    /// </summary>
+    private static List<Word> JoinLeadingSigns(List<Word> words)
+    {
+        for (var i = words.Count - 2; i >= 0; i--)
+        {
+            var (sign, amount) = (words[i], words[i + 1]);
+            if (sign.Text is not ("+" or "-" or "−" or "–")) continue;
+            if (!AmountParser.TryParse(amount.Text, out var printed) || printed.Marker != SignMarker.None) continue;
+            var height = Math.Max(amount.Height, 1);
+            var gap = amount.Left - sign.Right;
+            if (gap < -1 || gap > height) continue;
+            if (i > 0 && sign.Left - words[i - 1].Right < height * 1.5) continue;
+            words[i] = amount with { Text = (sign.Text == "+" ? "+" : "-") + amount.Text, Left = sign.Left };
+            words.RemoveAt(i + 1);
+        }
+        return words;
+    }
 
     private static List<Word> MergeSplitNumbers(List<Word> words)
     {

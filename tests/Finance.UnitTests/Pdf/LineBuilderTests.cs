@@ -23,4 +23,17 @@ public class LineBuilderTests
 
         Assert.Equal(["Jul 31 Purchase 64.18 1,140.19", "Sobeys Brampton", "Aug 9 Interest .42 1,140.61"], lines.Select(l => string.Join(' ', l.Words.Select(w => w.Text))));
     }
+
+    [Theory]
+    [InlineData("+", 480, "CARTE EXEMPLE|+78,90")]
+    [InlineData("-", 480, "CARTE EXEMPLE|-78,90")]
+    [InlineData("-", 160, "CARTE EXEMPLE|-|78,90")]   // the dash of a label, far from the amount
+    public void Build_SignApartFromItsAmount_JoinsItOnlyAtTheStartOfTheColumn(string sign, double left, string words)
+    {
+        var page = new PageWords { Number = 1, Width = 595, Height = 842, Words = [At("CARTE EXEMPLE", 100, 400), At(sign, left, 400), At("78,90", 487, 400)] };
+
+        var line = Assert.Single(LineBuilder.Build(page));
+
+        Assert.Equal(words, string.Join('|', line.Words.Select(w => w.Text)));
+    }
 }

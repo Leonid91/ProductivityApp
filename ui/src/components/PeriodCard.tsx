@@ -11,7 +11,8 @@ import Public from '@mui/icons-material/PublicRounded'
 import CurrencyExchange from '@mui/icons-material/CurrencyExchangeRounded'
 import { api, globalTransactions, type Category, type Conversion, type ConversionLine, type Granularity, type PeriodReport, type PeriodSummary, type SalaryPer, type SalaryRate, type TransactionView } from '../api'
 import { useApp } from '../AppContext'
-import { formatDate, money, moneyBeside, plural } from '../format'
+import { numberText } from '../currency'
+import { formatDate, money, moneyBeside, percentText, plural } from '../format'
 import { amountsHidden, MASK, useAmountsHidden } from '../mask'
 // The charts (the largest library of the interface) are not needed to start: their code is read when the browser is
 // idle after start-up, or when a period first shows its analytics. Once read, they are drawn at once (no waiting state).
@@ -54,8 +55,8 @@ function Stat({ label, value, color, bg, note, className, ...rest }: { label: st
   )
 }
 
-const percent = (share: number | null) => (amountsHidden() ? MASK : share === null ? '—' : `${Math.round(share * 100)}%`)
-const rate = (v: number) => v.toLocaleString('en-CA', { maximumFractionDigits: 6 })
+const percent = (share: number | null) => (amountsHidden() ? MASK : share === null ? '—' : percentText(String(Math.round(share * 100))))
+const rate = (v: number) => numberText(v.toLocaleString('en-CA', { maximumFractionDigits: 6 }))
 
 /**
  * The summary of a bank, or of every bank together: what came in, what went out and the balance; under the balance,
@@ -406,7 +407,7 @@ function SalaryLine({ salary, currency }: { salary: SalaryRate; currency: string
       {gross && <SalaryFigures title="Estimated gross salary" rates={gross} currency={currency} data-gross-salary
         tip={`Entered in Settings: ${money(gross.entered, gross.enteredCurrency)} ${enteredPer[gross.enteredPer]}${gross.enteredCurrency === currency ? '' : `, converted to ${currency}`}.`} />}
       {taxes && <SalaryFigures title="Estimated taxes" rates={taxes} currency={currency} data-taxes tip="Estimated gross salary less net salary."
-        side={<Typography variant="body2" color="text.secondary" className="tnum" data-tax-rate>{amountsHidden() ? MASK : `${taxes.rate.toFixed(1)}% of gross`}</Typography>} />}
+        side={<Typography variant="body2" color="text.secondary" className="tnum" data-tax-rate>{amountsHidden() ? MASK : `${percentText(taxes.rate.toFixed(1))} of gross`}</Typography>} />}
     </>
   )
 }

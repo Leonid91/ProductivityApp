@@ -23,7 +23,7 @@ namespace ProductivityApp.Finance.Storage;
 /// file per year) and the extension of its own format (zip, csv, json, ics). Two downloads at most per source. A
 /// download is written to a "…partial" folder first and renamed once complete, so a copy is never half written.
 /// </summary>
-public sealed class DownloadStore(string root)
+public sealed class DownloadStore(string root, BundledDownloads? bundled = null)
 {
     public const string ExchangeRates = "exchange-rates";
     public const string Holidays = "holidays";
@@ -37,6 +37,18 @@ public sealed class DownloadStore(string root)
 
     /// <summary>A download: its day, its folder and its files (by name).</summary>
     public sealed record Copy(DateOnly Day, string Folder, IReadOnlyList<string> Files);
+
+    /// <summary>A copy to read, downloaded or come with the app: its day, where it is, its files and how each is read.</summary>
+    public sealed record Readable(DateOnly Day, string Where, IReadOnlyList<string> Files, Func<string, byte[]> Read);
+
+    /// <summary>
+    /// The copies of a source to try, the latest first: its downloads and, when <paramref name="bundledId"/> names one, the
+    /// copy that came with the app (after a download of the same day). With it, a source is known without any download.
+    /// </summary>
+    public List<Readable> ToRead(string kind, string name, string? bundledId) =>
+        [.. Copies(kind, name).Take(Kept).Select(c => new Readable(c.Day, c.Folder, c.Files, f => File.ReadAllBytes(Path.Combine(c.Folder, f))))
+            .Concat(bundledId is null || bundled is null ? [] : bundled.Copies(kind, bundledId))
+            .OrderByDescending(c => c.Day)];
 
     /// <summary>A name in lowercase words joined by hyphens, without accents: "Canada (Federal)" gives "canada-federal".</summary>
     public static string Slug(string name)

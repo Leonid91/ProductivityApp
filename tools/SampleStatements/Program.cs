@@ -197,7 +197,7 @@ if (args.Length == 2 && args[0] == "cic")
 }
 if (args.Length >= 2 && args[0] == "inspect")
 {
-    // inspect <file> [bank|card]: reads any file the import takes (PDF, picture, CSV, Excel, OFX...) as the app does, in a
+    // inspect <file> [bank|card] [france]: reads any file the import takes (PDF, picture, CSV, Excel, OFX...) as the app does, in a
     // throw-away database, and prints the reading with the brand and category of every line.
     var dir = Path.Combine(Path.GetTempPath(), "finances-inspect-" + Guid.NewGuid().ToString("N"));
     try
@@ -206,8 +206,14 @@ if (args.Length >= 2 && args[0] == "inspect")
         var txs = new ProductivityApp.Finance.Services.TransactionService(db);
         var imports = new ProductivityApp.Finance.Services.ImportService(db, () => "CAD", txs);
         var draft = await imports.ParseAsync(Path.GetFileName(args[1]), await File.ReadAllBytesAsync(args[1]));
-        if (args.Length == 3)
-            draft = imports.Choose(draft.Id, null, args[2] == "card" ? ProductivityApp.Finance.Model.AccountKind.CreditCard : ProductivityApp.Finance.Model.AccountKind.Bank, db.Banks()[0].Id);
+        if (args.Length >= 3)
+        {
+            // A French bank (French banking system, euros, day/month/year), or the first one (Canadian).
+            var bank = args.Length == 4 && args[3] == "france"
+                ? db.AddBank(new ProductivityApp.Finance.Model.Bank { Name = "France", Country = "France", System = ProductivityApp.Finance.Model.BankingSystem.France, Currency = "EUR", DateFormat = ProductivityApp.Finance.Model.DateFormat.DayMonthYear })
+                : db.Banks()[0].Id;
+            draft = imports.Choose(draft.Id, null, args[2] == "card" ? ProductivityApp.Finance.Model.AccountKind.CreditCard : ProductivityApp.Finance.Model.AccountKind.Bank, bank);
+        }
         var p = draft.Parse;
         Console.WriteLine($"{p.Method} {p.Status} diff={p.Difference} open={p.OpeningBalance} close={p.ClosingBalance} computed={p.ComputedClosing} rows={p.Rows.Count} kind={p.Kind} cur={p.Currency} period={p.PeriodStart}..{p.PeriodEnd} ocr={p.UsedOcr} rowchecks={p.RowBalanceChecks}/{p.RowBalanceMismatches} order={p.DateOrder}");
         Console.WriteLine($"sum={p.Rows.Sum(r => r.Amount)} out={p.Rows.Where(r => r.Amount < 0).Sum(r => r.Amount)} in={p.Rows.Where(r => r.Amount > 0).Sum(r => r.Amount)}");
@@ -251,7 +257,7 @@ if (args.Length == 2 && args[0] == "words")
     var pages = await PdfReader.ReadAsync(PdfReader.IsImage(raw) ? await PdfReader.ImageToPdfAsync(raw) : raw);
     foreach (var page in pages)
         foreach (var line in LineBuilder.Build(page))
-            Console.WriteLine($"p{line.Page} y={line.Top,6:0.0} | " + string.Join(" | ", line.Words.Select(w => $"{w.Text}@{w.Left:0}")));
+            Console.WriteLine($"p{line.Page} y={line.Top,6:0.0} | " + string.Join(" | ", line.Words.Select(w => $"{(w.Bold ? "*" : "")}{w.Text}@{w.Left:0}")));
     return 0;
 }
 if (args.Length == 2 && args[0] == "big")
@@ -268,7 +274,7 @@ if (args.Length == 2 && args[0] == "bench")
     await Bench.Run(args[1]);
     return 0;
 }
-Console.Error.WriteLine("usage: generate <folder> | big <folder> | bench <folder> | parse <file.pdf> | words <file.pdf> | scotia | bourso | fortuneo | caisse | cic | revolut | twobanks <folder> | inspect <file> [bank|card]");
+Console.Error.WriteLine("usage: generate <folder> | big <folder> | bench <folder> | parse <file.pdf> | words <file.pdf> | scotia | bourso | fortuneo | caisse | cic | revolut | twobanks <folder> | inspect <file> [bank|card] [france]");
 return 2;
 
 static void Write(string path, byte[] bytes) { File.WriteAllBytes(path, bytes); Console.WriteLine(path); }

@@ -3,11 +3,13 @@
 import { mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { launch, sleep } from '../Finance.AppDriver/cdp.mjs'
+import { setUp } from '../Finance.AppDriver/setup.mjs'
 
 const [exe, big, out] = process.argv.slice(2)
 rmSync(out, { recursive: true, force: true })
 mkdirSync(out, { recursive: true })
 const p = await launch(exe, ['--offscreen', '--data-dir', join(out, 'data'), '--size', '1440x920'], 9335)
+await setUp(p)
 const settled = `(() => { const m = document.querySelector('main').getBoundingClientRect(); const s = [...document.querySelectorAll('section[data-period]')]
   .filter((x) => { const r = x.getBoundingClientRect(); return r.bottom > m.top && r.top < m.bottom }); return s.length > 0 && s.every((x) => !x.querySelector('.MuiSkeleton-root')) })()`
 const timed = (text) => p.eval(`new Promise((done) => {

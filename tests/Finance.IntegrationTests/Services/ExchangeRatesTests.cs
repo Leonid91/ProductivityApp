@@ -4,6 +4,7 @@ using System.Text;
 using ProductivityApp.Finance.IntegrationTests.Infrastructure;
 using ProductivityApp.Finance.Model;
 using ProductivityApp.Finance.Services;
+using ProductivityApp.Finance.Storage;
 using ProductivityApp.Finance.Testing;
 
 namespace ProductivityApp.Finance.IntegrationTests.Services;
@@ -458,21 +459,92 @@ public sealed class ExchangeRatesTests : IDisposable
         rates.Reload();
 
         Assert.Equal((1.61m, true), (rates.Convert(1m, "EUR", "CAD", October10.AddDays(-1))!.Amount, rates.Status().FromPrevious));
-        // Its rates end on the day it was downloaded: the next day's rate is only in the copy that cannot be read.
-        Assert.Null(rates.Convert(1m, "EUR", "CAD", October10));
+        // The next day's rate is only in the copy that cannot be read: the last one known is used.
+        Assert.Equal(new Converted(1.61m, 1.61m, October10.AddDays(-1)), rates.Convert(1m, "EUR", "CAD", October10));
     }
 
     [Fact]
-    public void Convert_DayAfterTheRatesInUseWereDownloaded_HasNoRate()
+    public void Convert_DaysAfterTheRatesInUseWereDownloaded_TakesTheLastRateKnown()
     {
         var rates = new ExchangeRates(_store.Db);
         rates.Save(RateSource.Ecb, Ecb("2025-10-08", "1.5000"), Day1);
 
-        var tomorrow = rates.Convert(100m, "EUR", "CAD", Day1.AddDays(1));
-        var daily = rates.Daily("EUR", "CAD", Day1, Day1.AddDays(5));
+        var monthsLater = rates.Convert(100m, "EUR", "CAD", Day1.AddMonths(3));
+
+        Assert.Equal(new Converted(150.00m, 1.5m, new DateOnly(2025, 10, 8)), monthsLater);
+    }
+
+    [Fact]
+    public void Convert_DayToCome_HasNoRate()
+    {
+        var rates = new ExchangeRates(_store.Db);
+        rates.Save(RateSource.Ecb, Ecb("2025-10-08", "1.5000"), Day1);
+
+        var tomorrow = rates.Convert(100m, "EUR", "CAD", DateOnly.FromDateTime(DateTime.Today).AddDays(1));
 
         Assert.Null(tomorrow);
-        Assert.Equal(["2025-10-08"], daily.Select(d => d.Day));
+    }
+
+    // ------------------------------------------------------------------------------------- the rates inside the app
+
+    /// <summary>The rates that came with the app: 1.4000 on October 7, 2025, copied on October 8.</summary>
+    private static readonly BundledDownloads Bundled = TestBundle.Of(("exchange-rates/ecb/2025-10-08/rates.csv", Ecb("2025-10-07", "1.4000")));
+
+    [Fact]
+    public void Convert_NothingDownloaded_UsesTheRatesInsideTheApp()
+    {
+        var rates = new ExchangeRates(_store.Db, bundled: Bundled);
+
+        var result = rates.Convert(100m, "EUR", "CAD", October10);
+
+        Assert.Equal(new Converted(140.00m, 1.4m, new DateOnly(2025, 10, 7)), result);
+    }
+
+    [Fact]
+    public void Convert_NewerRatesDownloaded_UsesThemInsteadOfTheOnesInsideTheApp()
+    {
+        var rates = new ExchangeRates(_store.Db, bundled: Bundled);
+        rates.Save(RateSource.Ecb, Ecb("2025-10-09", "1.6100"), Day1.AddDays(1));
+
+        var result = rates.Convert(100m, "EUR", "CAD", October10);
+
+        Assert.Equal(161.00m, result!.Amount);
+    }
+
+    [Fact]
+    public void Convert_RatesDownloadedBeforeTheAppWasMade_UsesTheNewerOnesInsideIt()
+    {
+        var rates = new ExchangeRates(_store.Db, bundled: Bundled);
+        rates.Save(RateSource.Ecb, Ecb("2025-09-01", "1.3000"), new DateOnly(2025, 9, 1));
+
+        var result = rates.Convert(100m, "EUR", "CAD", October10);
+
+        Assert.Equal(140.00m, result!.Amount);
+    }
+
+    [Fact]
+    public void Reload_OnlyCopyDownloadedCannotBeRead_UsesTheRatesInsideTheApp()
+    {
+        var rates = new ExchangeRates(_store.Db, bundled: Bundled);
+        rates.Save(RateSource.Ecb, Ecb("2025-10-09", "1.6100"), Day1.AddDays(1));
+        File.WriteAllText(Path.Combine(rates.Copies(RateSource.Ecb)[0].Folder, "rates.csv"), "garbage");
+
+        rates.Reload();
+
+        Assert.Equal(140.00m, rates.Convert(100m, "EUR", "CAD", October10)!.Amount);
+    }
+
+    [Theory]
+    [InlineData("ecb", "EUR")]
+    [InlineData("boc", "USD")]
+    [InlineData("fed", "EUR")]
+    public void Convert_TheAppsOwnRatesOfEachBank_ConvertWithNothingDownloaded(string source, string from)
+    {
+        var rates = new ExchangeRates(_store.Db, () => source, BundledDownloads.App);
+
+        var result = rates.Convert(100m, from, "CAD", October10);
+
+        Assert.InRange(result!.Rate, 1.1m, 2m);
     }
 
     [Fact]

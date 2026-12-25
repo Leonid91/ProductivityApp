@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, InputBase, MenuItem, Radio, Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup,
   Typography, alpha, useTheme,
@@ -22,13 +22,8 @@ import { InformationPanel } from './InformationPanel'
 import { HolidaysTable, useHolidayCalendars } from './HolidaysPanel'
 import { SOURCE_LINE, SourceError, inlineInput, sourceLine, sourceRow, visuallyHidden } from '../components/sourceTable'
 import { ROW_ACTIONS_WIDTH, RowActions } from '../components/RowActions'
-
-const systems: { value: BankingSystem; label: string }[] = [
-  // Credit cards are accounts of their own, paid from the chequing account; or (France) debit cards only: purchases
-  // come out of the current account, once a month for a deferred-debit card.
-  { value: 'northAmerica', label: 'Credit card system' },
-  { value: 'france', label: 'Debit card system' },
-]
+import { CurrencySelect, Row, systems, weekStarts } from '../components/settingRows'
+import { amountFormats, amountSample } from '../currency'
 
 type Confirm = { title: string; body?: string; confirm?: string; cancel?: string; run: () => Promise<void> } | null
 
@@ -81,18 +76,6 @@ function GrossSalaryFields() {
   )
 }
 
-/** A setting: its label on the left, its value on the right; note: a line under the value (an error). */
-function Row({ label, children, note }: { label: string; children: React.ReactNode; note?: React.ReactNode }) {
-  return (
-    // No line under the last row, nor above a group (the group has its own border).
-    <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 2, rowGap: 0.75, py: 1.5, borderBottom: 1, borderColor: 'divider', '&:last-of-type, &:has(+ [data-group])': { borderBottom: 0 } }}>
-      <Typography sx={{ flex: 1, fontWeight: 520 }}>{label}</Typography>
-      {children}
-      {note && <Box sx={{ flexBasis: '100%', display: 'flex', justifyContent: 'flex-end' }}>{note}</Box>}
-    </Box>
-  )
-}
-
 /** Why a source of exchange rates gives no rates, in red under its address or its choice. */
 function RatesError({ message }: { message: string }) {
   return <SourceError message={message} data-rates-error />
@@ -125,14 +108,6 @@ function Tabs<T extends string>({ value, onChange, tabs, size }: { value: T; onC
   )
 }
 
-
-function CurrencySelect({ value, onChange, label, width = 110 }: { value: string; onChange: (c: string) => void; label?: string; width?: number }) {
-  return (
-    <TextField select size="small" label={label} value={value} onChange={(e) => onChange(e.target.value)} sx={{ width }}>
-      {[...new Set([value, ...currencies])].map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
-    </TextField>
-  )
-}
 
 /**
  * The central bank whose daily exchange rates convert the other currencies (Bank of Canada by default), chosen
@@ -371,7 +346,7 @@ function RatesSourcesTable({ rates, adding, onAdded, confirm }: {
 }
 
 function General({ confirm, onEditRates }: { confirm: (c: Confirm) => void; onEditRates: () => void }) {
-  const { settings, setSetting, info, dataFolder, setDataFolder, logFile, setLogFile, dataChanged, notify, fail, go } = useApp()
+  const { settings, setSetting, info, dataFolder, setDataFolder, logFile, setLogFile, dataChanged, notify, fail, go, region, openSetup } = useApp()
   const [browsing, setBrowsing] = useState<'reports' | 'database' | 'log' | null>(null)
 
   const moveDatabase = async (folder: string) => {
@@ -396,10 +371,19 @@ function General({ confirm, onEditRates }: { confirm: (c: Confirm) => void; onEd
   return (
     <>
       <SectionCard title="Display">
+        <Row label="Region">
+          {settings.region && <Typography variant="body2" color="text.secondary" data-region={settings.region}>{region.name}</Typography>}
+          <Button size="small" data-region-change onClick={openSetup}>{settings.region ? 'Change' : 'Choose'}</Button>
+        </Row>
         <RatesSourceRow onEdit={onEditRates} />
         <Row label="Date format">
           <TextField select size="small" value={settings.dateFormat} onChange={(e) => void setSetting('dateFormat', e.target.value)} sx={{ width: 220 }}>
             {info.dateFormats.map((f) => <MenuItem key={f} value={f}>{formatExample(f)}</MenuItem>)}
+          </TextField>
+        </Row>
+        <Row label="Amounts">
+          <TextField select size="small" value={settings.amountFormat} onChange={(e) => void setSetting('amountFormat', e.target.value)} sx={{ width: 220 }} slotProps={{ htmlInput: { 'data-amount-format': '' } }}>
+            {amountFormats.map((f) => <MenuItem key={f} value={f}>{amountSample(f, settings.currency)}</MenuItem>)}
           </TextField>
         </Row>
         <Group title="Statements">
@@ -418,13 +402,10 @@ function General({ confirm, onEditRates }: { confirm: (c: Confirm) => void; onEd
           <Toggle label="Expenses per category charts: main categories only" setting="chartsTopLevel" />
         </Group>
         <Group title="Calendar">
-          {/* Where the weekend sits: Sunday first and Saturday last in North America, at the right from Monday, at the left from Saturday. */}
           <Row label="Week starts on">
             <TextField select size="small" value={settings.calendarFirstDay ?? '0'} onChange={(e) => void setSetting('calendarFirstDay', e.target.value)} sx={{ width: 260 }}
               slotProps={{ htmlInput: { 'data-calendar-first-day': '' } }}>
-              <MenuItem value="0">Sunday (North America)</MenuItem>
-              <MenuItem value="1">Monday (Europe)</MenuItem>
-              <MenuItem value="6">Saturday (Middle East)</MenuItem>
+              {weekStarts.map((d) => <MenuItem key={d.value} value={d.value}>{d.label}</MenuItem>)}
             </TextField>
           </Row>
           <Toggle label="Hide transfers" setting="calendarHideTransfers" />
@@ -590,7 +571,11 @@ function BankConfiguration({ confirm }: { confirm: (c: Confirm) => void }) {
   )
 }
 
-const emptyBank: Bank = { id: 0, name: '', country: '', system: 'northAmerica', currency: 'CAD', dateFormat: null }
+/** A new bank, as the banks of the person's region are. */
+function useEmptyBank(): Bank {
+  const { settings, region } = useApp()
+  return useMemo(() => ({ id: 0, name: '', country: settings.region ? region.name : '', system: settings.newBankSystem as BankingSystem, currency: region.currency, dateFormat: null }), [settings.region, settings.newBankSystem, region])
+}
 
 /**
  * A bank added (from the Add bank button) or changed (from its pencil): name, country, banking system and the
@@ -598,8 +583,9 @@ const emptyBank: Bank = { id: 0, name: '', country: '', system: 'northAmerica', 
  */
 function BankDialog({ open, bank, onClose, onAdded }: { open: boolean; bank?: Bank | null; onClose: () => void; onAdded?: (id: number) => void }) {
   const { refreshBanks, dataChanged, notify, fail } = useApp()
+  const emptyBank = useEmptyBank()
   const [draft, setDraft] = useState<Bank>(emptyBank)
-  useEffect(() => { if (open) setDraft(bank ?? emptyBank) }, [open, bank])
+  useEffect(() => { if (open) setDraft(bank ?? emptyBank) }, [open, bank, emptyBank])
   const save = () => api.banks.save(draft).then((list) => {
     notify(bank ? 'Bank saved' : 'Bank added')
     void refreshBanks()
@@ -637,11 +623,11 @@ function BankDialog({ open, bank, onClose, onAdded }: { open: boolean; bank?: Ba
  * type (named by the bank's banking system) and currency.
  */
 function AccountDialog({ open, account, bankId, onClose }: { open: boolean; account: Account | null; bankId: number | null; onClose: () => void }) {
-  const { banks, refreshAccounts, dataChanged, notify, fail } = useApp()
+  const { banks, region, refreshAccounts, dataChanged, notify, fail } = useApp()
   const [bank, setBank] = useState<number | ''>('')
   const [name, setName] = useState('')
   const [kind, setKind] = useState<AccountKind>('bank')
-  const [currency, setCurrency] = useState('CAD')
+  const [currency, setCurrency] = useState(region.currency)
   useEffect(() => {
     if (!open) return
     if (account) {
@@ -655,8 +641,8 @@ function AccountDialog({ open, account, bankId, onClose }: { open: boolean; acco
     setBank(b?.id ?? '')
     setName('')
     setKind('bank')
-    setCurrency(b?.currency ?? 'CAD')
-  }, [open, account, bankId, banks])
+    setCurrency(b?.currency ?? region.currency)
+  }, [open, account, bankId, banks, region])
   const system = banks.find((x) => x.id === bank)?.system ?? 'northAmerica'
   const save = () => (account
     ? api.accounts.update(account, { name, kind, currency, bankId: Number(bank) })

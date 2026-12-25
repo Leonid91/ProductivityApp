@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { amountsHidden, MASK, useAmountsHidden } from './mask'
-import { currencyAmount, currencySymbol } from './currency'
+import { commaDecimals, currencyAmount, currencySymbol, numberText } from './currency'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
@@ -51,10 +51,11 @@ export function money(value: number, currency: string, opts: { sign?: boolean; c
   return abs
 }
 
-/** {@link money}, another function once the amounts are hidden or shown: what a memo writes with it is written again. */
+/** {@link money}, another function once the amounts are hidden, shown or written otherwise: what a memo writes with it is written again. */
 export function useMoney(): typeof money {
   const hidden = useAmountsHidden()
-  return useMemo(() => (hidden ? () => MASK : money), [hidden])
+  const comma = commaDecimals()
+  return useMemo(() => (hidden ? () => MASK : (...args: Parameters<typeof money>) => money(...args)), [hidden, comma]) // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /**
@@ -69,8 +70,11 @@ export function moneyBeside(value: number, currency: string, other: string, opts
 /** A share with two decimals (0.29%, 88.50%): a small share never reads as 0%. */
 export function percent(share: number): string {
   if (amountsHidden()) return MASK
-  return `${(share * 100).toFixed(2)}%`
+  return percentText((share * 100).toFixed(2))
 }
+
+/** A share written in English ("88.50"), with its sign: 88.50%, or 88,50 % when amounts are written with a comma. */
+export const percentText = (english: string): string => numberText(english) + (commaDecimals() ? '\u00a0%' : '%')
 
 export function today(): string {
   const d = new Date()
@@ -89,5 +93,5 @@ export function shortDate(isoDate: string): string {
 }
 
 export function plural(n: number, word: string, many = word + 's'): string {
-  return `${n.toLocaleString('en-CA')} ${n === 1 ? word : many}`
+  return `${numberText(n.toLocaleString('en-CA'))} ${n === 1 ? word : many}`
 }

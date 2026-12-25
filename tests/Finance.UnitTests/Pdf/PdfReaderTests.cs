@@ -14,4 +14,12 @@ public class PdfReaderTests
         Assert.True(word.Top < 100, $"top {word.Top}");
         Assert.True(word.Bottom > 100, $"bottom {word.Bottom}");
     }
+
+    [Theory]
+    [InlineData("ABCDEF+Arial-BoldMT", true)]
+    [InlineData("Lato-Black", true)]
+    [InlineData("ABCDEF+ArialMT", false)]
+    [InlineData(null, false)]
+    public void IsBold_NameOfTheFont_SaysWhetherItIsBold(string? font, bool bold) =>
+        Assert.Equal(bold, PdfReader.IsBold(font));
 }

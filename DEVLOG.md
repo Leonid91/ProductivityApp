@@ -1908,3 +1908,52 @@ real app with `tools/e2e/perf.mjs`.
 - With no Internet, the rates were asked for again by themselves (delay shortened for the check).
 - Unit 5528/5528. Integration 1280/1280, 2 skipped. Page 60/60. 0 compiler warnings.
 - End-to-end: 280/280 (WebView2, Debug build).
+
+## December 25th, 2026 - Installation steps by region, conversions with no Internet - Commit 69
+
+### Added
+- Installation steps, shown by the app the first time it opens, the same on Windows, macOS and Linux:
+  - Region: Canada or France. Nothing is chosen in advance.
+  - Money: main currency, central bank of the exchange rates, banking system, banks.
+  - Display: date format, amounts, first day of the week, holidays, hours worked per week.
+  - The region fills in the two other steps. Each value can be changed before "Finish".
+  - Canada: CAD, Bank of Canada, credit card system, National Bank of Canada, 2026-12-25, $1,234.50, Sunday first,
+    federal and Québec holidays, 40 hours.
+  - France: EUR, European Central Bank, debit card system, 25/12/2026, 1 234,50 €, Monday first, French holidays,
+    35 hours.
+  - Settings > General > Region opens them again. The banks and the operations are kept.
+  - An installation that already has data does not show them.
+- Settings > General > Amounts: $1,234.50, or 1 234,50 $ with a comma, spaces and the symbol after. It applies to every
+  screen, to the amounts typed and to the PDF report.
+- The app carries its own copy of the rates of the three central banks and of the four calendars of holidays (1.1 MB).
+  tools/Package renews it with each version. A newer downloaded copy is used first.
+- A bank that is not in the list yet starts on the banking system chosen in the steps.
+- A new account whose statement does not name its bank is named after the bank chosen for the file.
+
+### Fixed
+- With no Internet, amounts in another currency were not converted when nothing had been downloaded, or when the
+  operation was more recent than the last download. The last rate known is now used. Only days to come have no rate.
+- French statements, in general:
+  - A sign printed apart from its amount ("- 78,90") is read with it.
+  - The bold titles of the parts of a statement (transfers received, cheques, direct debits) are no longer added to the
+    operation above them.
+  - A label cut by the foot of a page goes on at the top of the next one, under the repeated headings.
+  - A statement that prints no period takes the days between its two dated balances.
+  - An account is found under its short number and under its whole one. A summary of every account is not taken for
+    operations.
+  - Savings books are known by their short names too (LIV.A, LEP, PEL, CEL, LDDS).
+- French operations, in general: pensions and benefits received are income, "REMB" is a refund, a loan's instalments are
+  "Loan payment" in the bills, funds bought are investments, BPCE Assurances and BPCE Vie are insurance, "PHIE" is a
+  pharmacy. The rules are applied again once to every saved operation (rules version 10).
+- PDF report, "All banks": the chart "Expenses per category, per day" was flat at zero. It now draws the operations of
+  every bank. The heading "Operations" of the conversion table no longer runs onto two lines.
+
+### Checked
+- Statement in the current layout of the Caisse d'Epargne, read in the real app off-screen in a throw-away folder:
+  balanced to the cent. The tests use an invented one in the same layout.
+- With the Internet blocked, through the real app off-screen (tests/Finance.EndToEndTests/region.mjs): 20/20. Both regions
+  step by step, a French statement imported, every operation converted, the steps opened again and cancelled.
+- Real update from 0.2.0 to this code through the app off-screen: 7/7, its data kept, the installation steps not shown.
+- Not run on a real Mac or Linux computer.
+- Unit 5584/5584. Integration 1368/1368, 2 skipped. Page 67/67. 0 compiler warnings.
+- End-to-end: 280/280 (WebView2, Debug build).
