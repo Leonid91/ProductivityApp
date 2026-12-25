@@ -54,6 +54,30 @@ public sealed class InstalledAppTests : IDisposable
     }
 
     [Fact]
+    public void InstallTo_NothingInstalledYet_CopiesTheDownloadedFile()
+    {
+        var downloaded = new InstalledApp(InstallKind.File, Written("downloads/ProductivityApp-1.0.0-windows-x64-setup.exe", "new"));
+
+        downloaded.InstallTo(downloaded.Home(_root, _root, false));
+
+        Assert.Equal(["ProductivityApp/ProductivityApp.exe"], Files("Programs"));
+        Assert.Equal("new", File.ReadAllText(downloaded.Path));
+    }
+
+    [Fact]
+    public void InstallTo_AVersionAlreadyInstalled_TakesItsPlaceAndLeavesNothingElse()
+    {
+        Written(".local/opt/ProductivityApp/" + ProgramName, "old");
+        Written("downloads/" + ProgramName, "new");
+        var downloaded = new InstalledApp(InstallKind.Folder, Path.Combine(_root, "downloads"));
+
+        downloaded.InstallTo(downloaded.Home(_root, _root, false));
+
+        Assert.Equal([ProgramName], Files(".local/opt/ProductivityApp"));
+        Assert.Equal("new", Text(".local/opt/ProductivityApp/" + ProgramName));
+    }
+
+    [Fact]
     public void Clean_AfterAReplacement_LeavesTheNewVersionAlone()
     {
         var (app, next) = SingleFile();

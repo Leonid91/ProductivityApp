@@ -342,6 +342,33 @@ public sealed class ExchangeRatesTests : IDisposable
         Assert.Equal([4, 3, 4], rates.Views().Select(v => v.Currencies));
     }
 
+    [Theory]
+    [InlineData("boc", "www.bankofcanada.ca")]
+    [InlineData("ecb", "www.ecb.europa.eu")]
+    public async Task UpdateAllAsync_SeveralBanks_DownloadsTheOneInUseFirst(string inUse, string site)
+    {
+        var rates = new ExchangeRates(_store.Db, () => inUse);
+        using var web = EveryBank();
+        using var client = web.Client();
+
+        await rates.UpdateAllAsync(force: false, client, TestContext.Current.CancellationToken);
+
+        Assert.Equal(site, new Uri(web.Asked[0]).Host);
+    }
+
+    [Fact]
+    public async Task UpdateInUseAsync_NothingDownloadedYet_LeavesTheOtherBanksForLater()
+    {
+        var rates = new ExchangeRates(_store.Db, () => "boc");
+        using var web = EveryBank();
+        using var client = web.Client();
+
+        var changed = await rates.UpdateInUseAsync(force: false, client, TestContext.Current.CancellationToken);
+
+        Assert.True(changed);
+        Assert.Equal("www.bankofcanada.ca", new Uri(Assert.Single(web.Asked)).Host);
+    }
+
     [Fact]
     public async Task UpdateAllAsync_AlreadyDownloadedToday_DownloadsNothing()
     {

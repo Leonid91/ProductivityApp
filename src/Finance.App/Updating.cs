@@ -51,7 +51,8 @@ internal sealed class Updating
         _updates.Progress += (received, total) => _progress("download", received, total);
     }
 
-    private static InstalledApp? FindApp()
+    /// <summary>The app running, as an update or the installation handles it (null for a build of the source).</summary>
+    public static InstalledApp? FindApp()
     {
         var program = Environment.ProcessPath ?? "";
 #if DEBUG || E2E
@@ -252,14 +253,14 @@ internal sealed class Updating
 
     private static Process Restart(InstalledApp app, AppOptions options, string[] update) => Start(app.Program, [.. update, .. options.Kept]);
 
-    private static Process Start(string program, string[] arguments)
+    public static Process Start(string program, string[] arguments)
     {
         var start = new ProcessStartInfo(program) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(program)! };
         foreach (var a in arguments) start.ArgumentList.Add(a);
         return Process.Start(start)!;
     }
 
-    private static bool Ended(int process, TimeSpan within)
+    public static bool Ended(int process, TimeSpan within)
     {
         try
         {

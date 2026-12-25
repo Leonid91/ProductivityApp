@@ -199,19 +199,15 @@ internal sealed class AppServices : IDisposable
     /// <summary>The banking system a new bank starts with.</summary>
     private BankingSystem NewBankSystem => Setting("newBankSystem") == "france" ? BankingSystem.France : BankingSystem.NorthAmerica;
 
-    /// <summary>What was chosen in the installation steps.</summary>
-    public sealed record SetupChoice(Dictionary<string, string> Settings, List<string> Holidays, List<string> Banks);
-
     /// <summary>
-    /// The installation steps finished: each setting as chosen, the calendars of holidays, the banks. The steps are done
-    /// only once all of it is saved.
+    /// The installation steps finished: each setting as chosen, then the calendars of holidays. The steps are done only once
+    /// all of it is saved.
     /// </summary>
     public void FinishSetup(SetupChoice choice)
     {
         foreach (var (key, value) in choice.Settings) SetSetting(key, value);
         RegionSetup.ChooseHolidays(Holidays, choice.Holidays);
-        var region = RegionPreset.Of(Setting("region"));
-        RegionSetup.ChooseBanks(Db, choice.Banks, region.Name, NewBankSystem, region.Currency);
+        RegionSetup.DropBankOfAnotherRegion(Db, RegionPreset.Of(Setting("region")));
         Db.SetSetting(RegionSetup.DueSetting, "false");
         RatesChanged();
         Logs.Info("app", "Setup", JsonSerializer.Serialize(choice));

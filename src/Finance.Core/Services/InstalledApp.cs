@@ -50,6 +50,58 @@ public sealed record InstalledApp(InstallKind Kind, string Path)
     private static bool SamePlace(string a, string b) =>
         string.Equals(System.IO.Path.TrimEndingDirectorySeparator(a), System.IO.Path.TrimEndingDirectorySeparator(b), StringComparison.OrdinalIgnoreCase);
 
+    // ------------------------------------------------------------------------------------ the installation
+
+    /// <summary>
+    /// Where the installation puts this app, for this person alone, so without an administrator's password.
+    /// </summary>
+    /// <param name="home">The person's folder.</param>
+    /// <param name="localData">Windows: their local application data.</param>
+    /// <param name="shared">macOS: they may write in /Applications.</param>
+    public InstalledApp Home(string home, string localData, bool shared) => this with
+    {
+        Path = Kind switch
+        {
+            InstallKind.File => System.IO.Path.Combine(localData, "Programs", Name, Name + ".exe"),
+            InstallKind.Bundle => System.IO.Path.Combine(shared ? "/" : home, "Applications", Name + ".app"),
+            _ => System.IO.Path.Combine(home, ".local", "opt", Name),
+        },
+    };
+
+    /// <summary>
+    /// Whether this start of the app is its installation: the file downloaded for Windows is ("…-setup.exe"), and so is a
+    /// .app opened outside of the Applications folder before it was ever set up.
+    /// </summary>
+    /// <param name="home">Where it would be installed (<see cref="Home"/>).</param>
+    /// <param name="asked">--setup (true), --no-setup (false).</param>
+    /// <param name="due">The installation steps were never done.</param>
+    public bool IsSetup(InstalledApp home, bool? asked, bool due) =>
+        Kind != InstallKind.Package && !SamePlace(Path, home.Path)
+        && (asked ?? (Kind == InstallKind.File ? System.IO.Path.GetFileName(Path).Contains("-setup", StringComparison.OrdinalIgnoreCase)
+            : Kind == InstallKind.Bundle && due && !Path.StartsWith("/Applications/", StringComparison.Ordinal)));
+
+    /// <summary>Copies this app to <paramref name="home"/>, in place of the version there, if any.</summary>
+    public void InstallTo(InstalledApp home)
+    {
+        Directory.CreateDirectory(home.Place);
+        home.ReplaceWith(this);
+        home.Clean();
+    }
+
+    /// <summary>The entry of Linux's applications menu.</summary>
+    public static string DesktopEntry(string program, string icon) => $"""
+        [Desktop Entry]
+        Type=Application
+        Name=ProductivityApp
+        Comment=Personal finances from bank statements
+        Exec={(program.Contains(' ') ? $"\"{program}\"" : program)}
+        Icon={icon}
+        Terminal=false
+        Categories=Office;Finance;
+        StartupWMClass=ProductivityApp
+
+        """.Replace("\r\n", "\n");
+
     /// <summary>The system's name in the update file.</summary>
     public string SystemName(OSPlatform os, Architecture processor) =>
         (os == OSPlatform.Windows ? "windows" : os == OSPlatform.OSX ? "macos" : "linux") + (processor == Architecture.Arm64 ? "-arm64" : "-x64")

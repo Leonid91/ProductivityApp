@@ -83,7 +83,7 @@ export function AppProvider({ info, children, onTheme }: { info: InitInfo; child
   const takeSettings = useCallback((next: Settings) => { setAmountFormat(next.amountFormat); setSettings(next) }, [])
   const region = info.regions.find((r) => r.id === settings.region) ?? info.regions[0]
   const [setupOpened, setSetupOpened] = useState(false)
-  const setup = setupOpened || settings.setupDue === 'true'
+  const setup = info.installing || setupOpened || settings.setupDue === 'true'
   const openSetup = useCallback(() => setSetupOpened(true), [])
   const closeSetup = useCallback(() => setSetupOpened(false), [])
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -162,8 +162,10 @@ export function AppProvider({ info, children, onTheme }: { info: InitInfo; child
 
   // Exchange rates of the chosen source: downloaded again every day (checked at start and at each new day; a source chosen
   // in Settings is downloaded there at once, which checks it); the periods are drawn again with them.
+  // Not while the app is installed: that window closes a moment later.
   const lastSource = useRef(settings.ratesSource)
   useEffect(() => {
+    if (info.installing) return
     const changed = lastSource.current !== settings.ratesSource
     lastSource.current = settings.ratesSource
     let again = 0
@@ -185,16 +187,17 @@ export function AppProvider({ info, children, onTheme }: { info: InitInfo; child
     }
     tomorrow()
     return () => { stopped = true; clearTimeout(daily); clearTimeout(again) }
-  }, [settings.ratesSource])
+  }, [settings.ratesSource, info.installing])
 
   // Calendars of holidays: downloaded again every day too (checked at start and every hour); the periods and the
   // calendar are drawn again when a checked one changed.
   useEffect(() => {
+    if (info.installing) return
     const check = () => api.holidays.ensure().then((r) => { if (r.updated) setDataVersion((v) => v + 1) }, () => undefined)
     void check()
     const hourly = setInterval(() => void check(), 3600_000)
     return () => clearInterval(hourly)
-  }, [])
+  }, [info.installing])
 
   const category = useCallback((id: string) => byId.get(id) ?? byId.get('other') ?? categories[0], [byId, categories])
   const tag = useCallback((id: number) => tagById.get(id), [tagById])

@@ -17,6 +17,29 @@ public class DownloadBodyTests
     }
 
     [Fact]
+    public async Task InTurnAsync_ThreeDownloadsGoingOn_StartsTheNextWhenOneEnds()
+    {
+        var ends = new[] { new TaskCompletionSource<int>(), new TaskCompletionSource<int>(), new TaskCompletionSource<int>() };
+        var first = Array.ConvertAll(ends, e => DownloadBody.InTurnAsync(() => e.Task, TestContext.Current.CancellationToken));
+        var started = false;
+        var next = DownloadBody.InTurnAsync(() => { started = true; return Task.FromResult(4); }, TestContext.Current.CancellationToken);
+        var before = started;
+
+        Array.ForEach(ends, e => e.SetResult(1));
+
+        Assert.Equal((false, 4), (before, await next));
+        Assert.Equal(3, (await Task.WhenAll(first)).Sum());
+    }
+
+    [Fact]
+    public void Client_ByDefault_WaitsNinetySecondsForAnAnswer()
+    {
+        using var client = DownloadBody.Client();
+
+        Assert.Equal(TimeSpan.FromSeconds(90), client.Timeout);
+    }
+
+    [Fact]
     public async Task ReadAsync_SizeSaidLargerThanTheMost_GivesNone()
     {
         using var response = new HttpResponseMessage { Content = new ByteArrayContent(Sent) };

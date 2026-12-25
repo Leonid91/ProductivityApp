@@ -317,13 +317,13 @@ public sealed class Holidays(Database db, Func<string?>? weekendSetting = null, 
     {
         var c = Find(id) ?? throw new ArgumentException("This calendar no longer exists.");
         var own = client is null;
-        client ??= new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+        client ??= DownloadBody.Client();
         try
         {
             CheckAddress(c.Url);
             var thisYear = DateTime.Today.Year;
             var addresses = Addresses(c.Url, thisYear);
-            var files = await Task.WhenAll(addresses.Select(a => Download(client, a, addresses.Count > 1, ct))).ConfigureAwait(false);
+            var files = await Task.WhenAll(addresses.Select(a => DownloadBody.InTurnAsync(() => Download(client, a, addresses.Count > 1, ct), ct))).ConfigureAwait(false);
             if (files.All(f => f is null)) throw new HolidaysFileException("Nothing at this address (404): check it.");
             // One file per year: each kept with its year in its name.
             var byYear = files.Select((f, i) => (Year: addresses.Count > 1 ? thisYear - YearsBack + i : (int?)null, Bytes: f))

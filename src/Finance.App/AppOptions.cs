@@ -36,6 +36,18 @@ internal sealed class AppOptions
     /// <summary>--installer &lt;process&gt;: the new version that put this one in place, and waits to know it started.</summary>
     public int? Installer { get; init; }
 
+    /// <summary>--setup, --no-setup: this start installs the app, or does not (null: its file says; see Installing).</summary>
+    public bool? Setup { get; init; }
+
+    /// <summary>Where this start installs the app, found once the data is open (null: the app itself opens).</summary>
+    public ProductivityApp.Finance.Services.InstalledApp? SetupPlace { get; set; }
+
+    /// <summary>--after &lt;process&gt;: opens once that process has ended (the installation that started this one).</summary>
+    public int? After { get; init; }
+
+    /// <summary>--uninstall: removes the installed app (see Installing).</summary>
+    public bool Uninstall { get; init; }
+
     /// <summary>The switches other than an update's own: kept when an update starts the app again.</summary>
     public IReadOnlyList<string> Kept { get; init; } = [];
 
@@ -52,11 +64,15 @@ internal sealed class AppOptions
         (ProductivityApp.Finance.Services.InstallKind, string)? into = null;
         string? updatedFrom = null, updateFailed = null;
         int? replacing = null, installer = null;
+        int? after = null;
+        bool? setup = null;
+        var uninstall = false;
         var kept = new List<string>();
         for (var i = 0; i < args.Length; i++)
         {
             var at = i;
-            var own = args[i] is "--install-update" or "--replacing" or "--updated-from" or "--update-failed" or "--installer";
+            var own = args[i] is "--install-update" or "--replacing" or "--updated-from" or "--update-failed" or "--installer"
+                or "--setup" or "--no-setup" or "--after" or "--uninstall";
             string Next() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{args[i]} needs a value.");
             switch (args[i])
             {
@@ -68,6 +84,10 @@ internal sealed class AppOptions
                 case "--updated-from": updatedFrom = Next(); break;
                 case "--update-failed": updateFailed = Next(); break;
                 case "--installer": installer = int.Parse(Next()); break;
+                case "--setup": setup = true; break;
+                case "--no-setup": setup = false; break;
+                case "--after": after = int.Parse(Next()); break;
+                case "--uninstall": uninstall = true; break;
                 case "--size":
                     var parts = Next().Split('x');
                     size = new Size(int.Parse(parts[0]), int.Parse(parts[1]));
@@ -83,6 +103,7 @@ internal sealed class AppOptions
             else if (!own) kept.AddRange(args[at..(i + 1)]);
         }
         return new AppOptions { DataDir = dataDir ?? DefaultDataDir, Offscreen = offscreen, Capture = capture, Size = size, CdpPort = port, DevUrl = devUrl,
-            InstallInto = into, Replacing = replacing ?? 0, UpdatedFrom = updatedFrom, UpdateFailed = updateFailed, Installer = installer, Kept = kept };
+            InstallInto = into, Replacing = replacing ?? 0, UpdatedFrom = updatedFrom, UpdateFailed = updateFailed, Installer = installer, Kept = kept,
+            Setup = setup, After = after, Uninstall = uninstall };
     }
 }

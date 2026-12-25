@@ -46,10 +46,10 @@ export function accountKinds(system: string): { value: AccountKind; label: strin
 /** What a region proposes in the installation steps; ratesSource: the layout of its central bank's file. */
 export interface RegionPreset {
   id: string; name: string; currency: string; ratesSource: string; system: BankingSystem; dateFormat: string; amountFormat: string
-  calendarFirstDay: string; weekendDays: string; hoursPerWeek: string; holidays: string[]; banks: string[]
+  calendarFirstDay: string; weekendDays: string; hoursPerWeek: string; holidays: string[]
 }
-/** What was chosen in the installation steps: settings, calendars of holidays (ids), banks (names). */
-export interface SetupChoice { settings: Partial<Settings>; holidays: string[]; banks: string[] }
+/** What was chosen in the installation steps: settings, calendars of holidays (ids). */
+export interface SetupChoice { settings: Partial<Settings>; holidays: string[] }
 
 export interface InitInfo {
   version: string
@@ -58,6 +58,8 @@ export interface InitInfo {
   tags: TagData
   dateFormats: string[]
   regions: RegionPreset[]
+  /** This window installs the app: only the steps are shown. */
+  installing: boolean
   ocrAvailable: boolean
   nonClientRegions: boolean
   /** The window has the system's own title bar and edges (macOS, Linux): the interface draws none. */
@@ -420,6 +422,8 @@ export const api = {
   },
   /** The installation steps finished. */
   finishSetup: (choice: SetupChoice) => invoke<Settings>('setup.finish', { choice }),
+  /** The last step of an installation: the installed app opens and this window closes. */
+  install: (choice: SetupChoice) => invoke<null>('setup.install', { choice }),
   setSetting: (key: string, value: string) => invoke<Settings>('settings.set', { key, value }),
   periods: {
     index: (currency?: string) => invoke<PeriodIndex>('periods.index', { currency }),

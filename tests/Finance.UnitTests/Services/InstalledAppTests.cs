@@ -23,6 +23,39 @@ public class InstalledAppTests
         Assert.Null(InstalledApp.Find(OSPlatform.Create(os), program, files, packaged: false));
 
     [Theory]
+    [InlineData(InstallKind.File, false, "/data/Programs/ProductivityApp/ProductivityApp.exe")]
+    [InlineData(InstallKind.Bundle, true, "/Applications/ProductivityApp.app")]
+    [InlineData(InstallKind.Bundle, false, "/home/alex/Applications/ProductivityApp.app")]
+    [InlineData(InstallKind.Folder, false, "/home/alex/.local/opt/ProductivityApp")]
+    public void Home_EachKind_IsWhereThePersonsAppsGo(InstallKind kind, bool shared, string place) =>
+        Assert.Equal(place, new InstalledApp(kind, "x").Home("/home/alex", "/data", shared).Path.Replace('\\', '/'));
+
+    [Theory]
+    [InlineData("the file downloaded", InstallKind.File, "/downloads/ProductivityApp-1.0.0-windows-x64-setup.exe", null, false, true)]
+    [InlineData("downloaded twice", InstallKind.File, "/downloads/ProductivityApp-1.0.0-windows-x64-setup (1).exe", null, true, true)]
+    [InlineData("a program of another name", InstallKind.File, "/publish/ProductivityApp.exe", null, true, false)]
+    [InlineData("already installed", InstallKind.File, "/data/Programs/ProductivityApp/ProductivityApp.exe", null, true, false)]
+    [InlineData(".app opened from the downloads, never set up", InstallKind.Bundle, "/home/alex/Downloads/ProductivityApp.app", null, true, true)]
+    [InlineData(".app opened from the downloads, already set up", InstallKind.Bundle, "/home/alex/Downloads/ProductivityApp.app", null, false, false)]
+    [InlineData(".app put in Applications by hand", InstallKind.Bundle, "/Applications/ProductivityApp.app", null, true, false)]
+    [InlineData(".app started from the source folder", InstallKind.Bundle, "/source/.run/ProductivityApp.app", false, true, false)]
+    [InlineData("the archive, asked to install", InstallKind.Folder, "/home/alex/Downloads/ProductivityApp", true, false, true)]
+    [InlineData("the archive, only opened", InstallKind.Folder, "/home/alex/Downloads/ProductivityApp", null, true, false)]
+    [InlineData("the Debian package", InstallKind.Package, "/opt/productivityapp", true, true, false)]
+    public void IsSetup_StartOfTheApp_SaysWhetherItInstallsIt(string start, InstallKind kind, string path, bool? asked, bool due, bool setup)
+    {
+        var app = new InstalledApp(kind, path);
+
+        Assert.True(app.IsSetup(app.Home("/home/alex", "/data", false), asked, due) == setup, start);
+    }
+
+    [Theory]
+    [InlineData("/home/alex/.local/opt/ProductivityApp/ProductivityApp", "Exec=/home/alex/.local/opt/ProductivityApp/ProductivityApp\n")]
+    [InlineData("/home/alex s/ProductivityApp", "Exec=\"/home/alex s/ProductivityApp\"\n")]
+    public void DesktopEntry_ProgramPath_IsQuotedWhenItHoldsASpace(string program, string line) =>
+        Assert.Contains(line, InstalledApp.DesktopEntry(program, "productivityapp"));
+
+    [Theory]
     [InlineData(InstallKind.File, "WINDOWS", Architecture.X64, "windows-x64")]
     [InlineData(InstallKind.Bundle, "OSX", Architecture.Arm64, "macos-arm64")]
     [InlineData(InstallKind.Bundle, "OSX", Architecture.X64, "macos-x64")]

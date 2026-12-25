@@ -83,7 +83,7 @@ public sealed record UpdateStatus(string Current, string Latest, bool Available,
 public sealed class AppUpdates(string address, string publicKey, Version current, string system, Func<HttpClient>? web = null)
 {
     private const int MaxManifestBytes = 64 * 1024;
-    /// <summary>A download that receives nothing for this long has failed.</summary>
+    /// <summary>A download that receives nothing for this long has failed (the small update file: as a whole).</summary>
     private static readonly TimeSpan Stalled = TimeSpan.FromSeconds(60);
 
     private readonly Version _current = UpdateManifest.ThreeParts(current);
@@ -156,7 +156,7 @@ public sealed class AppUpdates(string address, string publicKey, Version current
         try
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            limit.CancelAfter(TimeSpan.FromSeconds(20));
+            limit.CancelAfter(Stalled);
             using var response = await client.GetAsync(address, limit.Token).ConfigureAwait(false);
             Accept(response);
             return UpdateManifest.Read(await response.Content.ReadAsByteArrayAsync(limit.Token).ConfigureAwait(false), publicKey);

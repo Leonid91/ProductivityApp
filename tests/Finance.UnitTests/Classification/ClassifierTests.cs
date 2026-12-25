@@ -215,4 +215,18 @@ public class ClassifierTests
 
         Assert.Equal("Hetm", result.Brand);
     }
+
+    [Theory]
+    [InlineData("VIR. VERS LIVRET A")]
+    [InlineData("VIREMENT VERS LIVRET A")]
+    [InlineData("VIR DE LIVRET A")]
+    [InlineData("VIREMENT INTERNE")]
+    [InlineData("VERSEMENT LIVRET")]
+    [InlineData("VIR INST M ALEX SAMPLE")]
+    public void Classify_FrenchTransferToOrFromAnAccount_IsATransferEitherWay(string label)
+    {
+        var classifier = new Classifier([], BankingSystem.France);
+
+        Assert.Equal((Categories.Transfers, Categories.Transfers), (classifier.Classify(label, -100m).CategoryId, classifier.Classify(label, 100m).CategoryId));
+    }
 }

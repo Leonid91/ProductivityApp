@@ -5,14 +5,12 @@ using ProductivityApp.Finance.Storage;
 
 namespace ProductivityApp.Finance.IntegrationTests.Services;
 
-/// <summary>What the installation steps save: the holidays and the banks of the region chosen.</summary>
+/// <summary>What the installation steps save, and the answers given while a package was installed.</summary>
 public sealed class RegionSetupTests : IDisposable
 {
     private readonly TestStore _store = new();
 
     public void Dispose() => _store.Dispose();
-
-    private void Choose(params string[] banks) => RegionSetup.ChooseBanks(_store.Db, banks, "France", BankingSystem.France, "EUR");
 
     [Fact]
     public void Due_NewDatabase_IsTrue() => Assert.True(RegionSetup.Due(_store.Db));
@@ -27,34 +25,47 @@ public sealed class RegionSetupTests : IDisposable
         Assert.False(RegionSetup.Due(again));
     }
 
-    [Fact]
-    public void ChooseBanks_FirstTimeInFrance_ReplacesTheBankANewDatabaseStartsWith()
+    [Theory]
+    [InlineData("CA", 1)]
+    [InlineData("FR", 0)]
+    public void DropBankOfAnotherRegion_NewDatabase_KeepsOnlyABankOfTheRegion(string region, int banks)
     {
-        Choose("Caisse d'Epargne");
+        RegionSetup.DropBankOfAnotherRegion(_store.Db, RegionPreset.Of(region));
 
-        var bank = Assert.Single(_store.Db.Banks());
-        Assert.Equal(("Caisse d'Epargne", "France", BankingSystem.France, "EUR"), (bank.Name, bank.Country, bank.System, bank.Currency));
+        Assert.Equal(banks, _store.Db.Banks().Count);
     }
 
     [Fact]
-    public void ChooseBanks_BankWithAnAccountNotChosen_StaysInTheList()
+    public void DropBankOfAnotherRegion_BankWithAnAccount_StaysInTheList()
     {
         _store.AddAccount();
 
-        Choose("CIC");
+        RegionSetup.DropBankOfAnotherRegion(_store.Db, RegionPreset.France);
 
-        Assert.Equal(["CIC", "National Bank of Canada"], _store.Db.Banks().Select(b => b.Name).Order());
+        Assert.Single(_store.Db.Banks());
     }
 
     [Fact]
-    public void ChooseBanks_StepsOpenedAgain_AddsWithoutRemoving()
+    public void DropBankOfAnotherRegion_StepsOpenedAgain_RemovesNoBank()
     {
         _store.Db.SetSetting(RegionSetup.DueSetting, "false");
 
-        Choose("CIC", "national bank of canada");
+        RegionSetup.DropBankOfAnotherRegion(_store.Db, RegionPreset.France);
 
-        Assert.Equal(["CIC", "National Bank of Canada"], _store.Db.Banks().Select(b => b.Name).Order());
+        Assert.Single(_store.Db.Banks());
     }
+
+    [Fact]
+    public void Read_AnswersOfAPackage_GivesEachSettingAndTheHolidays()
+    {
+        var choice = SetupChoice.Read("region=FR\namountFormat=1 234,50\nholidays=fr,ca\n");
+
+        Assert.Equal(new Dictionary<string, string> { ["region"] = "FR", ["amountFormat"] = "1 234,50" }, choice.Settings);
+        Assert.Equal(["fr", "ca"], choice.Holidays);
+    }
+
+    [Fact]
+    public void Read_NoHolidays_GivesNone() => Assert.Empty(SetupChoice.Read("region=CA\nholidays=\n").Holidays);
 
     [Theory]
     [InlineData("CA", "ca,qc")]

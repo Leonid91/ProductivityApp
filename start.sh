@@ -90,7 +90,7 @@ else
 fi
 
 if [ "$(uname -s)" = Darwin ]; then
-  open "$app"
+  open "$app" --args --no-setup
   code=$?
 else
   # Its own process, which goes on when this terminal closes. Errors of the first start go to the log.

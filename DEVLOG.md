@@ -1957,3 +1957,45 @@ real app with `tools/e2e/perf.mjs`.
 - Not run on a real Mac or Linux computer.
 - Unit 5584/5584. Integration 1368/1368, 2 skipped. Page 67/67. 0 compiler warnings.
 - End-to-end: 280/280 (WebView2, Debug build).
+
+## December 25th, 2026 - Region chosen while installing, faster downloads on a slow connection - Commit 70
+
+### Added
+- The app is installed, on every system, and the region's steps are asked during the installation:
+  - Windows: the downloaded file is now ProductivityApp-<version>-windows-x64-setup.exe. It opens on the three steps
+    (Region, Money, Display). "Install" copies the app to %LOCALAPPDATA%\Programs\ProductivityApp, adds it to the Start
+    menu and to Windows' installed apps (where it can be uninstalled, the data kept), and opens it. No administrator's
+    password.
+  - macOS: ProductivityApp.app opened from the downloads shows the same steps and copies itself to Applications.
+  - Linux archive: "ProductivityApp --setup" shows the same steps, copies the app to ~/.local/opt/ProductivityApp and adds
+    it to the applications menu.
+  - Debian package: apt asks the region, then whether to keep its settings or to change them one by one. An update asks
+    nothing. Where nothing can be asked, the app asks when it first opens.
+  - Opened over an installed app, the file replaces it. The data and the settings are kept.
+- start.cmd and start.sh still open the app without installing it. start.cmd uses publish/ProductivityApp.exe.
+
+### Changed
+- The steps no longer ask for the banks: a bank comes with the first file imported from it. With France, the list of banks
+  starts empty.
+- Everything chosen in the steps can still be changed in Settings.
+
+### Fixed
+- On a slow connection, the daily download of the rates could take minutes or fail:
+  - Files are asked for compressed. The Bank of Canada's goes from 4.4 MB to 0.23 MB.
+  - The rates in use are downloaded first and used at once, without waiting for the other central banks.
+  - At most three files are downloaded at a time. The time given to each one starts at its turn.
+  - The search for a new version waits up to 60 seconds for the answer, not 20.
+
+### Checked
+- On a slow connection (30 KB a second shared by every download, 1.5 seconds before each one), through the app off-screen
+  (tests/Finance.EndToEndTests/slow.mjs): the rates in use are renewed 17 seconds after opening,
+  every file in 83 seconds. Before, the rates in use were still not renewed after 4 minutes. In both, amounts are
+  converted at once with the rates the app already has.
+- Installation through the app off-screen, in a stand-in for the person's folders (tests/Finance.EndToEndTests/install.mjs):
+  the Windows file 16/16 (installed, cancelled, installed again, opened, uninstalled), a folder as the Linux archive 14/14.
+- Questions of the Debian package, its scripts run with a stand-in for debconf (tests/Finance.EndToEndTests/package.mjs): 8/8.
+- Steps, with the Internet blocked (region.mjs): 22/22.
+- Update through the app off-screen to a made-up 98.0.0: 7/7.
+- Not run on a real Mac or Linux computer.
+- Unit 5634/5634. Integration 1386/1386, 2 skipped. Page 67/67. 0 compiler warnings.
+- End-to-end: 280/280 (WebView2, Debug build).

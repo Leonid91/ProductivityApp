@@ -25,6 +25,8 @@ internal static class Api
             tags = TagList(s),
             dateFormats = Formatting.DateFormats,
             regions = RegionPreset.All,
+            // This start installs the app: only the steps are shown (see Installing).
+            installing = options.SetupPlace is not null,
             ocrAvailable = Finance.Pdf.PdfReader.OcrAvailable,
             nonClientRegions,
             // macOS and Linux: the system's own title bar and edges (the interface draws none).
@@ -56,8 +58,14 @@ internal static class Api
         // The installation steps finished (the region and what goes with it); the settings back.
         b.Register("setup.finish", p =>
         {
-            s.FinishSetup(p.Get<AppServices.SetupChoice>("choice"));
+            s.FinishSetup(p.Get<SetupChoice>("choice"));
             return s.Settings();
+        });
+        // The same at the end of an installation: the app is put in its place and opens, then this window closes.
+        b.RegisterBackground("setup.install", p =>
+        {
+            Installing.Install(options, s, window, options.SetupPlace ?? throw new InvalidOperationException("The app is already installed."), p.Get<SetupChoice>("choice"));
+            return Task.FromResult<object?>(null);
         });
 
         // ------------------------------------------------------------ updates of the app
@@ -136,10 +144,12 @@ internal static class Api
             return new { updated, sources = s.Rates.Views() };
         });
         // Every source is downloaded again once a day (checked at start and at each new day). Says whether the rates in use changed.
-        b.RegisterBackground("rates.ensure", async _ =>
+        b.RegisterBackground("rates.ensure", async p =>
         {
-            var updated = await s.Rates.UpdateAllAsync(force: false);
+            var updated = await s.Rates.UpdateInUseAsync(force: false);
             if (updated) s.RatesChanged();
+            // The banks not in use follow: on a slow connection the page does not wait for them.
+            _ = s.Rates.UpdateOthersAsync(force: false);
             return new { updated, status = s.Rates.Status() };
         });
         b.Register("periods.summary", p => s.Summaries.Summarize(

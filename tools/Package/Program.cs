@@ -1,8 +1,8 @@
 // Builds the release files into a folder (default: release):
-//   ProductivityApp-<version>-windows-x64.exe          the single self-contained Windows program
+//   ProductivityApp-<version>-windows-x64-setup.exe    the single self-contained Windows program; under this name it installs itself
 //   ProductivityApp-<version>-macos-apple-silicon.zip  ProductivityApp.app for Apple processors (M1 and later)
 //   ProductivityApp-<version>-macos-intel.zip          ProductivityApp.app for Intel processors
-//   productivityapp_<version>_amd64.deb / _arm64.deb   Debian and Ubuntu packages (they bring WebKitGTK and Tesseract)
+//   productivityapp_<version>_amd64.deb / _arm64.deb   Debian and Ubuntu packages (they bring WebKitGTK and Tesseract, and ask the region's steps)
 //   ProductivityApp-<version>-linux-x64.tar.gz / -linux-arm64.tar.gz   the same files for other distributions
 //   latest.json                                        the update file the installed apps read: the version and its files, signed
 // The version: every published version has a number of its own. When the one of Finance.App.csproj is not above the last
@@ -15,6 +15,7 @@
 // The interface must be built first (npm ci and npm run build in ui). Run from the repository root:
 //   dotnet run --project tools/Package -- [folder]
 //   dotnet run --project tools/Package -- downloads
+//   dotnet run --project tools/Package -- questions <folder>     only the files of the Debian package that ask the steps
 using System.Diagnostics;
 using System.Formats.Tar;
 using System.IO.Compression;
@@ -28,6 +29,12 @@ using ProductivityApp.Finance.Storage;
 var root = Directory.GetCurrentDirectory();
 var appProject = Path.Combine(root, "src", "Finance.App", "Finance.App.csproj");
 if (!File.Exists(appProject)) { Console.Error.WriteLine("Run this from the repository root."); return 1; }
+if (args is ["questions", var questions])
+{
+    Directory.CreateDirectory(questions);
+    foreach (var (name, text, _) in Debconf.Files) File.WriteAllText(Path.Combine(questions, name), text);
+    return 0;
+}
 await Downloads(Path.Combine(root, "src", "Finance.Core", "Assets", "downloads.zip"));
 if (args is ["downloads"]) return 0;
 var output = Path.GetFullPath(args.Length > 0 ? args[0] : Path.Combine(root, "release"));
@@ -44,7 +51,7 @@ var icon = IconPngs(Path.Combine(root, "src", "Finance.App", "Assets", "app.ico"
 
 // Windows
 var win = Publish("net10.0-windows10.0.19041.0", null);
-Copy(Path.Combine(win, "ProductivityApp.exe"), $"ProductivityApp-{version}-windows-x64.exe");
+Copy(Path.Combine(win, "ProductivityApp.exe"), $"ProductivityApp-{version}-windows-x64-setup.exe");
 
 // macOS
 foreach (var (rid, name) in new[] { ("osx-arm64", "apple-silicon"), ("osx-x64", "intel") })
@@ -66,7 +73,7 @@ var latest = new UpdateManifest
     Version = UpdateManifest.ParseVersion(version),
     Files = new Dictionary<string, string>
     {
-        ["windows-x64"] = $"ProductivityApp-{version}-windows-x64.exe",
+        ["windows-x64"] = $"ProductivityApp-{version}-windows-x64-setup.exe",
         ["macos-arm64"] = $"ProductivityApp-{version}-macos-apple-silicon.zip",
         ["macos-x64"] = $"ProductivityApp-{version}-macos-intel.zip",
         ["linux-x64"] = $"ProductivityApp-{version}-linux-x64.tar.gz",
@@ -272,7 +279,7 @@ void Deb(string dir, string arch, string debPath)
         var name = Path.GetFileName(f);
         files.Add((prefix + name, File.ReadAllBytes(f), name == "ProductivityApp" ? Exec : Plain));
     }
-    files.Add(("usr/share/applications/productivityapp.desktop", Encoding.UTF8.GetBytes(Desktop("/opt/productivityapp/ProductivityApp", "productivityapp")), Plain));
+    files.Add(("usr/share/applications/productivityapp.desktop", Encoding.UTF8.GetBytes(InstalledApp.DesktopEntry("/opt/productivityapp/ProductivityApp", "productivityapp")), Plain));
     files.Add(("usr/share/icons/hicolor/128x128/apps/productivityapp.png", icon[128], Plain));
     files.Add(("usr/share/icons/hicolor/256x256/apps/productivityapp.png", icon[256], Plain));
 
@@ -290,7 +297,7 @@ void Deb(string dir, string arch, string debPath)
         Architecture: {arch}
         Maintainer: ProductivityApp
         Installed-Size: {installedKb}
-        Depends: libwebkit2gtk-4.1-0, libgtk-3-0, libnotify4, libicu76 | libicu74 | libicu72 | libicu71 | libicu70 | libicu67, libssl3 | libssl1.1, zlib1g, ca-certificates, xdg-utils, tesseract-ocr, tesseract-ocr-eng, tesseract-ocr-fra
+        Depends: debconf (>= 1.5.22) | debconf-2.0, libwebkit2gtk-4.1-0, libgtk-3-0, libnotify4, libicu76 | libicu74 | libicu72 | libicu71 | libicu70 | libicu67, libssl3 | libssl1.1, zlib1g, ca-certificates, xdg-utils, tesseract-ocr, tesseract-ocr-eng, tesseract-ocr-fra
         Section: misc
         Priority: optional
         Description: Personal finances from bank statements
@@ -303,6 +310,7 @@ void Deb(string dir, string arch, string debPath)
         Add(w, TarEntryType.Directory, "./", null, Exec);
         Add(w, TarEntryType.RegularFile, "./control", Encoding.UTF8.GetBytes(control), Plain);
         Add(w, TarEntryType.RegularFile, "./md5sums", Encoding.UTF8.GetBytes(md5), Plain);
+        foreach (var (name, text, program) in Debconf.Files) Add(w, TarEntryType.RegularFile, "./" + name, Encoding.UTF8.GetBytes(text), program ? Exec : Plain);
     });
 
     // A .deb is an ar archive: debian-binary, control.tar.gz, data.tar.gz.
@@ -326,19 +334,6 @@ void TarGz(string dir, string path)
         Add(w, TarEntryType.RegularFile, "ProductivityApp/productivityapp.png", icon[256], Plain);
     }));
 }
-
-static string Desktop(string exec, string iconName) => $"""
-    [Desktop Entry]
-    Type=Application
-    Name=ProductivityApp
-    Comment=Personal finances from bank statements
-    Exec={exec}
-    Icon={iconName}
-    Terminal=false
-    Categories=Office;Finance;
-    StartupWMClass=ProductivityApp
-
-    """.Replace("\r\n", "\n");
 
 static IEnumerable<string> Dirs(IEnumerable<string> paths)
 {

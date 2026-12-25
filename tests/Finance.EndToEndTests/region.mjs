@@ -33,7 +33,7 @@ try {
 
   await p.click('[data-region-choice="CA"]')
   await next('Money')
-  check('Canada: Canadian dollars, the Bank of Canada, credit cards, the National Bank', await picked('ratesSource') === 'boc' && await picked('system') === 'northAmerica' && await ticked() === 'National Bank of Canada')
+  check('Canada: Canadian dollars, the Bank of Canada, credit cards', await picked('ratesSource') === 'boc' && await picked('system') === 'northAmerica')
   await next('Display')
   check('Canada: its dates, amounts, week and holidays', await picked('dateFormat') === 'YYYY-MM-DD' && await picked('amountFormat') === '1,234.50' && await picked('calendarFirstDay') === '0' && await picked('hoursPerWeek') === '40' && await ticked() === 'ca,qc')
   await p.clickText('Back')
@@ -43,8 +43,8 @@ try {
   await p.click('[data-region-choice="FR"]')
   await shot('1-region.png')
   await next('Money')
-  check('France: the European Central Bank, debit cards, no bank ticked yet', await picked('ratesSource') === 'ecb' && await picked('system') === 'france' && await ticked() === '')
-  await p.click('[data-tick^="Caisse"]')
+  check('France: the European Central Bank, debit cards', await picked('ratesSource') === 'ecb' && await picked('system') === 'france')
+  check('no bank is asked: only these three settings', await p.eval(`document.querySelectorAll('[data-setup-step] [role=combobox]').length === 3 && document.querySelectorAll('[data-tick]').length === 0`))
   await shot('2-money.png')
   await next('Display')
   check('France: its dates, amounts, week and holidays', await picked('dateFormat') === 'DD/MM/YYYY' && await picked('amountFormat') === '1 234,50' && await picked('calendarFirstDay') === '1' && await picked('hoursPerWeek') === '35' && await ticked() === 'fr')
@@ -53,16 +53,17 @@ try {
   await p.click('[data-setup-finish]')
   await p.waitFor(`document.querySelector('nav') !== null`)
   const chosen = await settingsNow()
-  const banks = await p.engine('banks.list')
   check('finished: everything chosen is in use, the change to the region included', chosen.region === 'FR' && chosen.currency === 'EUR' && chosen.ratesSource === 'ecb' && chosen.dateFormat === 'DD/MM/YYYY'
     && chosen.amountFormat === '1 234,50' && chosen.calendarFirstDay === '1' && chosen.hoursPerWeek === '39' && chosen.setupDue === 'false')
-  check('finished: the list of banks holds the one ticked, in euros on the debit card system', banks.length === 1 && banks[0].system === 'france' && banks[0].currency === 'EUR' && banks[0].country === 'France', banks.map((b) => b.name).join())
+  check('finished: no bank in the list yet', (await p.engine('banks.list')).length === 0)
 
   // A French statement, then its amounts in another currency: the rates are the ones inside the app.
   const draft = await p.engine('import.parseFile', { path: statement })
-  const read = await p.engine('import.choose', { draftId: draft.id, accountId: null, kind: null, bankId: banks[0].id })
+  const read = await p.engine('import.choose', { draftId: draft.id, accountId: null, kind: null, bankId: null })
   check('the French statement is balanced to the cent', read.status === 'verified' && read.currency === 'EUR', `${read.rows.length} operations`)
-  await p.engine('import.commit', { draftId: draft.id, accountId: null, newAccountName: null, currency: 'EUR', kind: read.kind ?? 'bank', edits: [], bankId: banks[0].id })
+  await p.engine('import.commit', { draftId: draft.id, accountId: null, newAccountName: null, currency: 'EUR', kind: read.kind ?? 'bank', edits: [], bankId: null, newBankName: 'Caisse d\'Epargne' })
+  const banks = await p.engine('banks.list')
+  check('the bank comes with its first file, on the banking system of the region', banks.length === 1 && banks[0].name === 'Caisse d\'Epargne' && banks[0].system === 'france' && banks[0].currency === 'EUR')
   const [from, to] = [read.periodStart, read.periodEnd]
   const reload = async () => { await p.eval(`window.__old = true; setTimeout(() => location.reload(), 0)`); await p.waitFor(`!window.__old && document.querySelector('section[data-period]') !== null`); await sleep(1200) }
   await reload()
@@ -88,13 +89,16 @@ try {
 
   // Settings: the steps again, with what is in use; Cancel changes nothing.
   const openAgain = async () => { await p.clickText('Settings', { selector: 'nav button' }); await p.waitFor(`document.querySelector('[data-region-change]') !== null`); await p.click('[data-region-change]'); await step(p, 'Region') }
+  // Without what the downloads note by themselves meanwhile.
+  const own = async () => JSON.stringify(Object.entries(await settingsNow()).filter(([key]) => !/^(rates|holidays)\./.test(key)).sort())
   await openAgain()
+  const inUse = await own()
   check('opened again: the region in use is chosen', await p.eval(`document.querySelector('[data-region-choice="FR"]').getAttribute('aria-checked') === 'true'`))
   await next('Money')
-  check('opened again: what is in use, the person\'s banks kept', await p.eval(`document.body.innerText.includes('CAD')`) && (await ticked()).startsWith('Caisse'))
+  check('opened again: what is in use', await p.eval(`document.body.innerText.includes('CAD')`) && await picked('ratesSource') === 'ecb')
   await p.clickText('Cancel')
   await p.waitFor(`document.querySelector('[data-region]')?.dataset.region === 'FR'`)
-  check('Cancel changes nothing', JSON.stringify({ ...(await settingsNow()) }) === JSON.stringify({ ...chosen, currency: 'CAD', reportsFolder: (await settingsNow()).reportsFolder }))
+  check('Cancel changes nothing', await own() === inUse)
   await openAgain()
   await p.click('[data-region-choice="CA"]')
   await next('Money')

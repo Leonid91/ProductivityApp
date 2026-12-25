@@ -102,6 +102,18 @@ public sealed class ImportServiceCaisseEpargneSectionsTests(ReadOnce read) : ICl
     }
 
     [Fact]
+    public async Task Commit_OnlyTheCurrentAccount_CountsTheTransferToTheSavingsBookNeitherSpentNorEarned()
+    {
+        using var store = new TestStore();
+        var caisse = AddCaisse(store);
+        store.CommitAll(await store.ParseAllAsync("releve.pdf", Bank.Pdf(Bank.Current), caisse), caisse);
+
+        var summary = store.Summarize(new(2025, 3, 1), Bank.End, currency: "EUR");
+
+        Assert.Equal((2543.75m, 1817.37m), (summary.Earnings, summary.Expenses));
+    }
+
+    [Fact]
     public async Task Commit_BothAccounts_PairsTheTransferToTheSavingsBookAndCountsItNeitherSpentNorEarned()
     {
         using var store = new TestStore();

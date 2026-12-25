@@ -96,7 +96,7 @@ internal sealed class PhotinoHost : IAppWindow, IPage
 
     private void Place()
     {
-        var wanted = _options.Size ?? new System.Drawing.Size(1440, 940);
+        var wanted = _options.Size ?? (_options.SetupPlace is not null ? new System.Drawing.Size(1024, 680) : new System.Drawing.Size(1440, 940));
         if (_options.Offscreen)
         {
             // Automated checks: a window that is never on screen.
@@ -104,7 +104,7 @@ internal sealed class PhotinoHost : IAppWindow, IPage
             _window.Location = new System.Drawing.Point(-20000, -20000);
             return;
         }
-        var saved = _options.IsolatedRun ? null : _services.Placement();
+        var saved = _options.IsolatedRun || _options.SetupPlace is not null ? null : _services.Placement();
         _window.Size = saved is { Width: >= 400, Height: >= 300 } ? new System.Drawing.Size(Math.Max(saved.Width, 1024), Math.Max(saved.Height, 680)) : wanted;
         _window.Centered = true;
         if (saved is null) return;
@@ -123,7 +123,7 @@ internal sealed class PhotinoHost : IAppWindow, IPage
     private void Closing()
     {
         _services.Logs.Info("window", "WindowClosing", $"Location: {_window.Location}\nSize: {_window.Size}\nMaximized: {_window.Maximized}");
-        if (!_options.IsolatedRun)
+        if (!_options.IsolatedRun && _options.SetupPlace is null)
             _services.SavePlacement(new AppServices.WindowPlacement(_window.Left, _window.Top, _window.Width, _window.Height, _window.Maximized));
         _bridge.Close("the window was closed");
         _closed = true;

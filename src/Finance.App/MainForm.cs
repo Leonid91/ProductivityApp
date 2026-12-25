@@ -77,9 +77,9 @@ internal sealed class MainForm : Form, IAppWindow
             ShowInTaskbar = false;
             return;
         }
-        var saved = _options.IsolatedRun ? null : _services.Placement();
+        var saved = _options.IsolatedRun || _options.SetupPlace is not null ? null : _services.Placement();
         var area = Screen.PrimaryScreen!.WorkingArea;
-        var wanted = _options.Size ?? new Size(Math.Min(1440, area.Width - 80), Math.Min(940, area.Height - 60));
+        var wanted = _options.Size ?? (_options.SetupPlace is not null ? MinimumSize : new Size(Math.Min(1440, area.Width - 80), Math.Min(940, area.Height - 60)));
         var bounds = new Rectangle(area.Left + (area.Width - wanted.Width) / 2, area.Top + (area.Height - wanted.Height) / 2, wanted.Width, wanted.Height);
         if (saved is not null)
         {
@@ -470,7 +470,7 @@ internal sealed class MainForm : Form, IAppWindow
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         _services.Logs.Info("window", "Form.FormClosing", $"CloseReason: {e.CloseReason}\nBounds: {Bounds}\nWindowState: {WindowState}");
-        if (!_options.IsolatedRun)
+        if (!_options.IsolatedRun && _options.SetupPlace is null)
         {
             var r = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             _services.SavePlacement(new AppServices.WindowPlacement(r.X, r.Y, r.Width, r.Height, WindowState == FormWindowState.Maximized));

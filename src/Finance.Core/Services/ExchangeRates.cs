@@ -289,15 +289,22 @@ public sealed class ExchangeRates(Database db, Func<string?>? sourceSetting = nu
 
     /// <summary>
     /// Downloads the rates of every source defined, all of them (<paramref name="force"/>) or only the ones without
-    /// today's copy, side by side; says whether the copy of the source in use changed.
+    /// today's copy, the source in use first; says whether its copy changed.
     /// </summary>
     public async Task<bool> UpdateAllAsync(bool force, HttpClient? client = null, CancellationToken ct = default)
     {
-        var inUse = Source.Id;
-        var due = Sources().Where(s => force || DueToday(s)).ToList();
-        var done = await Task.WhenAll(due.Select(s => UpdateAsync(s.Id, client, ct))).ConfigureAwait(false);
-        return done.Any(d => d.SourceId == inUse && d.Error is null);
+        var changed = await UpdateInUseAsync(force, client, ct).ConfigureAwait(false);
+        await UpdateOthersAsync(force, client, ct).ConfigureAwait(false);
+        return changed;
     }
+
+    /// <summary>The source in use alone (see <see cref="UpdateAllAsync"/>): on a slow connection its rates do not wait for the others'.</summary>
+    public async Task<bool> UpdateInUseAsync(bool force, HttpClient? client = null, CancellationToken ct = default) =>
+        (force || DueToday()) && (await UpdateAsync(null, client, ct).ConfigureAwait(false)).Error is null;
+
+    /// <summary>The sources not in use (see <see cref="UpdateAllAsync"/>).</summary>
+    public Task UpdateOthersAsync(bool force, HttpClient? client = null, CancellationToken ct = default) =>
+        Task.WhenAll(Sources().Where(s => s.Id != Source.Id && (force || DueToday(s))).Select(s => UpdateAsync(s.Id, client, ct)));
 
     /// <summary>
     /// Downloads the whole history of a source's rates (the chosen one by default), which also checks its address; the
@@ -307,19 +314,11 @@ public sealed class ExchangeRates(Database db, Func<string?>? sourceSetting = nu
     {
         var source = Find(sourceId) ?? Source;
         var own = client is null;
-        client ??= new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+        client ??= DownloadBody.Client();
         try
         {
             CheckAddress(source.Url);
-            using var request = new HttpRequestMessage(HttpMethod.Get, source.Url);
-            request.Headers.UserAgent.ParseAdd("ProductivityApp/1.0");
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-                throw new RatesFileException(response.StatusCode == HttpStatusCode.NotFound
-                    ? "Nothing at this address (404): check it."
-                    : $"The address answered with an error ({(int)response.StatusCode} {response.ReasonPhrase}).");
-            var bytes = await DownloadBody.ReadAsync(response, MaxDownloadBytes, ct).ConfigureAwait(false)
-                ?? throw new RatesFileException("The file at this address is too large to be a file of exchange rates.");
+            var bytes = await DownloadBody.InTurnAsync(() => Download(client, source.Url, ct), ct).ConfigureAwait(false);
             var (series, currency) = Parse(bytes, CentralBank.Find(source.Format));
             if (source.Base != currency)
             {
@@ -354,6 +353,19 @@ public sealed class ExchangeRates(Database db, Func<string?>? sourceSetting = nu
         }
         Reload();
         return Status(Find(source.Id) ?? source);
+    }
+
+    private static async Task<byte[]> Download(HttpClient client, string url, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.UserAgent.ParseAdd("ProductivityApp/1.0");
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            throw new RatesFileException(response.StatusCode == HttpStatusCode.NotFound
+                ? "Nothing at this address (404): check it."
+                : $"The address answered with an error ({(int)response.StatusCode} {response.ReasonPhrase}).");
+        return await DownloadBody.ReadAsync(response, MaxDownloadBytes, ct).ConfigureAwait(false)
+            ?? throw new RatesFileException("The file at this address is too large to be a file of exchange rates.");
     }
 
     /// <summary>
