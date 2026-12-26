@@ -13,7 +13,8 @@ public enum ValueSource
 }
 
 /// <summary>Bank is a chequing / current account (with a debit card).</summary>
-public enum AccountKind { Bank = 0, CreditCard = 1, Savings = 2 }
+/// <remarks>DeferredBank is a French current account whose card is a deferred debit card: the purchases of a month are taken from it on one day.</remarks>
+public enum AccountKind { Bank = 0, CreditCard = 1, Savings = 2, DeferredBank = 3 }
 
 /// <summary>
 /// North America: chequing, savings and credit card accounts are separate, and paying the card from chequing is a
@@ -27,7 +28,8 @@ public static class AccountTypes
 {
     public static string Label(AccountKind kind, BankingSystem system) => (kind, system) switch
     {
-        (AccountKind.CreditCard, BankingSystem.France) => "Deferred debit card",
+        (AccountKind.CreditCard, BankingSystem.France) => "Deferred debit card (own statement)",
+        (AccountKind.DeferredBank, BankingSystem.France) => "Current account (deferred debit card)",
         (AccountKind.Savings, BankingSystem.France) => "Savings (livret)",
         (AccountKind.Bank, BankingSystem.France) => "Current account (debit card)",
         (AccountKind.CreditCard, _) => "Credit card",
@@ -74,6 +76,13 @@ public sealed class Transaction
     public long AccountId { get; set; }
     public long? StatementId { get; set; }
     public DateOnly Date { get; set; }
+    /// <summary>
+    /// The day the bank took the money from the account (or put it in), when the operation is dated otherwise: a French card
+    /// purchase is dated the day of the purchase, written in its label (see Parsing.PurchaseDates).
+    /// </summary>
+    public DateOnly? Booked { get; set; }
+    /// <summary>The day the balance of the account moved.</summary>
+    public DateOnly BookedDay => Booked ?? Date;
     /// <summary>Signed: negative is money going out, positive is money coming in.</summary>
     public decimal Amount { get; set; }
     public string Currency { get; set; } = "CAD";

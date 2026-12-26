@@ -74,6 +74,14 @@ public sealed class ImportServiceCaisseEpargneSectionsTests(ReadOnce read) : ICl
     }
 
     [Fact]
+    public async Task ParseAsync_CurrentAccountListedWithASavingsBook_IsNamedACurrentAccount()
+    {
+        var draft = Assert.Single(await read.GetAsync("listed", store => store.ParseAllAsync("listed.pdf", Bank.PdfListing(Bank.Current, Bank.Savings), AddCaisse(store))));
+
+        Assert.Equal("Caisse d'Epargne account •••• 5678", ImportService.DefaultAccountName(draft.Parse, draft.ChosenBank));
+    }
+
+    [Fact]
     public async Task Choose_StatementNamingNoBank_NamesTheNewAccountAfterTheBankChosen()
     {
         var draft = (await CurrentAsync())[0];
@@ -82,8 +90,8 @@ public sealed class ImportServiceCaisseEpargneSectionsTests(ReadOnce read) : ICl
     }
 
     [Theory]
-    [InlineData("VIR SEPA CARSAT", "otherincome")]
-    [InlineData("VIR SEPA AGIRC", "otherincome")]
+    [InlineData("VIR SEPA CARSAT", "salary")]
+    [InlineData("VIR SEPA AGIRC", "salary")]
     [InlineData("CHEQUE N", "other")]
     [InlineData("* COTIS", "fees")]
     [InlineData("* REMB", "refunds")]
@@ -110,7 +118,7 @@ public sealed class ImportServiceCaisseEpargneSectionsTests(ReadOnce read) : ICl
 
         var summary = store.Summarize(new(2025, 3, 1), Bank.End, currency: "EUR");
 
-        Assert.Equal((2543.75m, 1817.37m), (summary.Earnings, summary.Expenses));
+        Assert.Equal((2543.75m, 730.97m), (summary.Earnings, summary.Expenses));
     }
 
     [Fact]
@@ -122,7 +130,7 @@ public sealed class ImportServiceCaisseEpargneSectionsTests(ReadOnce read) : ICl
 
         var summary = store.Summarize(new(2025, 3, 1), Bank.End, currency: "EUR");
 
-        // Earned: the two pensions, the refund; spent: everything else but the transfers and the fund.
-        Assert.Equal((2543.75m, 1817.37m), (summary.Earnings, summary.Expenses));
+        // Earned: the two pensions, the refund; spent: everything else but the transfers, the fund and February's purchases.
+        Assert.Equal((2543.75m, 730.97m), (summary.Earnings, summary.Expenses));
     }
 }

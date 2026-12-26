@@ -7,7 +7,8 @@ public class EntitiesTests
 {
     [Theory]
     [InlineData(AccountKind.Bank, BankingSystem.France, "Current account (debit card)")]
-    [InlineData(AccountKind.CreditCard, BankingSystem.France, "Deferred debit card")]
+    [InlineData(AccountKind.DeferredBank, BankingSystem.France, "Current account (deferred debit card)")]
+    [InlineData(AccountKind.CreditCard, BankingSystem.France, "Deferred debit card (own statement)")]
     public void Label_FrenchAccountKind_ReturnsTheFrenchSystemsName(AccountKind kind, BankingSystem system, string label)
     {
         var result = AccountTypes.Label(kind, system);

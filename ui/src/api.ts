@@ -5,7 +5,8 @@ export type Granularity = 'month' | 'year' | 'range'
 export type ColumnRole = 'ignore' | 'date' | 'valueDate' | 'description' | 'debit' | 'credit' | 'amount' | 'balance' | 'category'
 export type DateOrder = 'unknown' | 'dayMonth' | 'monthDay'
 export type KindHint = 'auto' | 'bank' | 'creditCard'
-export type AccountKind = 'bank' | 'creditCard' | 'savings'
+/** deferredBank: a French current account with a deferred debit card (the purchases of a month taken on one day). */
+export type AccountKind = 'bank' | 'creditCard' | 'savings' | 'deferredBank'
 export type Verification = 'verified' | 'mismatch' | 'noBalances' | 'noTransactions'
 
 /** parentId: the category it is nested in (null at the top); color: '#rrggbb' or null; builtIn: comes with the app (cannot be deleted). */
@@ -39,7 +40,8 @@ export const currencies = ['CAD', 'USD', 'EUR', 'GBP', 'CHF', 'AUD', 'JPY', 'MXN
 /** Account types, named the way the bank's banking system names them. */
 export function accountKinds(system: string): { value: AccountKind; label: string }[] {
   return system === 'france'
-    ? [{ value: 'bank', label: 'Current account (debit card)' }, { value: 'savings', label: 'Savings (livret)' }, { value: 'creditCard', label: 'Deferred debit card' }]
+    ? [{ value: 'bank', label: 'Current account (debit card)' }, { value: 'deferredBank', label: 'Current account (deferred debit card)' }, { value: 'savings', label: 'Savings (livret)' },
+      { value: 'creditCard', label: 'Deferred debit card (own statement)' }]
     : [{ value: 'bank', label: 'Chequing account' }, { value: 'savings', label: 'Savings account' }, { value: 'creditCard', label: 'Credit card' }]
 }
 
@@ -338,6 +340,8 @@ export interface Draft {
   periodEnd: string | null
   currency: string
   kind: AccountKind | null
+  /** The purchases of a month are taken on one day: the account's card is a deferred debit card (France). */
+  deferredCard: boolean
   bank: string | null
   last4: string | null
   method: string

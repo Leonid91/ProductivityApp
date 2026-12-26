@@ -76,7 +76,7 @@ public static class MoneyHeld
     public static MoneyHeldReport Compute(IReadOnlyList<Account> accounts, IReadOnlyList<StatementRecord> statements, IReadOnlyList<Transaction> operations,
         string currency, DateOnly today, TransferMatcher.Converter convert)
     {
-        var byAccount = operations.GroupBy(t => t.AccountId).ToDictionary(g => g.Key, g => g.OrderBy(t => t.Date).ToList());
+        var byAccount = operations.GroupBy(t => t.AccountId).ToDictionary(g => g.Key, g => g.OrderBy(t => t.BookedDay).ToList());
         var statementsOf = statements.GroupBy(s => s.AccountId).ToDictionary(g => g.Key, g => g.ToList());
         var held = new List<HeldAccount>();
         var issues = new List<HeldIssue>();
@@ -86,7 +86,7 @@ public static class MoneyHeld
         {
             var ops = byAccount.GetValueOrDefault(a.Id) ?? [];
             var mine = statementsOf.GetValueOrDefault(a.Id) ?? [];
-            var days = ops.Select(t => t.Date)
+            var days = ops.Select(t => t.BookedDay)
                 .Concat(mine.Where(s => s.PeriodStart is not null).Select(s => s.PeriodStart!.Value))
                 .Concat(mine.Where(s => s.PeriodEnd is not null).Select(s => s.PeriodEnd!.Value)).ToList();
             if (days.Count == 0) continue;
@@ -94,7 +94,7 @@ public static class MoneyHeld
             ends[a.Id] = end;
 
             var anchor = Anchor(a, mine, ops);
-            var balance = anchor is { } x ? x.Value + ops.Where(t => t.Date > x.Day).Sum(t => t.Amount) : ops.Sum(t => t.Amount);
+            var balance = anchor is { } x ? x.Value + ops.Where(t => t.BookedDay > x.Day).Sum(t => t.Amount) : ops.Sum(t => t.Amount);
             var converted = convert(balance, a.Currency, currency, today) is { } c ? Math.Round(c, 2, MidpointRounding.AwayFromZero) : (decimal?)null;
             held.Add(new HeldAccount(a.Id, a.Name, a.Kind, a.Currency, balance, end, converted, anchor is not null));
 

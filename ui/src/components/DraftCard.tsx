@@ -252,7 +252,10 @@ export function DraftCard({ draft: initial, onDone }: { draft: Draft; onDone: (s
     if (account === 'new' && bank === '') return
     try {
       // Read with the bank's banking system and date format (or the format chosen here), checked against that account only.
-      setDraft(await api.imports.choose(draft.id, account === 'new' ? null : account, account === 'new' && newKind !== '' ? newKind : null, typeof bank === 'number' ? bank : null, dateFormat))
+      const now = await api.imports.choose(draft.id, account === 'new' ? null : account, account === 'new' && newKind !== '' ? newKind : null, typeof bank === 'number' ? bank : null, dateFormat)
+      setDraft(now)
+      // The statement itself shows a deferred debit card, as it shows its bank.
+      if (account === 'new' && newKind === '' && now.deferredCard) setKind('deferredBank')
     } catch (e) {
       fail(e)
     }
@@ -409,7 +412,7 @@ export function DraftCard({ draft: initial, onDone }: { draft: Draft; onDone: (s
                   value={kind}
                   error={kind === ''}
                   onChange={(e) => void choose('new', e.target.value as AccountKind)}
-                  sx={{ width: 210 }}
+                  sx={{ width: system === 'france' ? 340 : 210 }}
                   slotProps={{ select: { displayEmpty: true, renderValue: (v) => v === '' ? 'Choose the type' : kindLabel(v as AccountKind) }, inputLabel: { shrink: true } }}
                 >
                   {accountKinds(system).map((k) => <MenuItem key={k.value} value={k.value}>{k.label}</MenuItem>)}

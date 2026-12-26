@@ -38,7 +38,8 @@ public sealed class Classifier
     }
 
     /// <summary>What a wording says by itself, worked out once per wording (statements repeat the same shops).</summary>
-    private sealed record LabelFacts(string Norm, string Key, string Padded, Movement Movement, BrandEntry? BuiltIn, string? KeywordOut, string? KeywordIn, bool NamesIncome)
+    /// <remarks>PumpOnly (France): the pump of a shop ("CARREFOUR DAC"), which a correction made for the shop is not about.</remarks>
+    private sealed record LabelFacts(string Norm, string Key, string Padded, Movement Movement, BrandEntry? BuiltIn, string? KeywordOut, string? KeywordIn, bool NamesIncome, bool PumpOnly = false)
     {
         /// <summary>The keyword category for money going out (amount 0 or less) or coming in.</summary>
         public string? Keyword(decimal amount) => amount > 0 ? KeywordIn : KeywordOut;
@@ -54,6 +55,14 @@ public sealed class Classifier
         if (_facts.TryGetValue((rawLabel, bankCategory), out var f)) return f;
         var norm = Normalize(rawLabel);
         var padded = " " + norm + " ";
+        if (_system == BankingSystem.France)
+        {
+            var read = FrenchLabels.Read(norm);
+            f = new LabelFacts(norm, MerchantKey(norm), padded, MovementOf(padded, bankCategory, _system), read.Brand, FrenchKeyword(padded, read.Category, 0), FrenchKeyword(padded, read.Category, 1),
+                OtherIncomeWords.Any(w => padded.Contains(" " + w + " ", StringComparison.Ordinal)), read.Fuel);
+            if (_facts.Count < 100_000) _facts[(rawLabel, bankCategory)] = f;
+            return f;
+        }
         // The brand named first in the label wins ("STM-METRO BERRI" is the transit company, not the grocer);
         // at the same position the longer pattern wins ("UBER EATS" over "UBER").
         BrandEntry? builtIn = null;
@@ -85,6 +94,9 @@ public sealed class Classifier
         // or a dividend, is income: French banks pay every one of them by transfer.
         var income = amount > 0 && facts.NamesIncome && facts.Keyword(amount) == Categories.OtherIncome;
         if (income && movement is Movement.MoneyTransfer) movement = Movement.None;
+        // A French health insurer sends back what care cost by transfer; a life insurance pays out the person's own savings.
+        if (_system == BankingSystem.France && amount > 0 && movement is Movement.MoneyTransfer && facts.BuiltIn?.CategoryId == "insurance" && !padded.Contains(" VIE ", StringComparison.Ordinal))
+            movement = Movement.None;
 
         string? brand = null;
         var brandSource = ValueSource.Default;
@@ -93,6 +105,7 @@ public sealed class Classifier
 
         var generic = IsGeneric(key, movement);
         var rule = generic ? _byKey.GetValueOrDefault(AmountKey(norm, amount)) : FindLearned(key);
+        if (facts.PumpOnly && rule is not null && !FrenchLabels.NamesFuel(rule.MerchantKey)) rule = null;
         if (rule is not null)
         {
             brand = rule.Brand;
@@ -161,6 +174,7 @@ public sealed class Classifier
             && (padded.Contains(" INTERETS ", StringComparison.Ordinal) || padded.Contains(" INTERET ", StringComparison.Ordinal) || padded.Contains(" INTEREST ", StringComparison.Ordinal)))
             brand = "Interest";
         if (category is null && keyword is "cash" or "fees" or "salary") { category = keyword; categorySource = ValueSource.Keyword; }
+        if (category is null && income && _system == BankingSystem.France) { category = Categories.OtherIncome; categorySource = ValueSource.Keyword; }
         if (category is null && builtIn is not null && builtIn.Brand == brand) { category = builtIn.CategoryId; categorySource = ValueSource.BuiltIn; }
         if (category is null && keyword is not null) { category = keyword; categorySource = ValueSource.Keyword; }
 
@@ -238,11 +252,12 @@ public sealed class Classifier
 
     public static Movement MovementOf(string padded, string bankCategory, BankingSystem system)
     {
+        if (system == BankingSystem.France) padded = " " + FrenchLabels.Unglue(padded.Trim()) + " ";
         bool Has(string[] words) => words.Any(w => padded.Contains(" " + w + " ", StringComparison.Ordinal));
         var bank = TextNorm.Fold(bankCategory ?? "").Trim();
         // France has no credit cards: a card is a debit card, its purchases come out of the current account; only a
         // deferred-debit card is settled by one monthly debit of its statement.
-        if (system == BankingSystem.France) { if (Has(DeferredCardWords)) return Movement.CardPayment; }
+        if (system == BankingSystem.France) { if (Has(DeferredCardWords) && !FrenchLabels.IsPurchase(padded.Trim())) return Movement.CardPayment; }
         else if (Has(CardPaymentWords) || bank is "PAIEMENT CARTE DE CREDIT" or "CREDIT CARD PAYMENT" or "CREDIT CARD PAYMENTS") return Movement.CardPayment;
         // A fee the bank files as a fee ("Service Virement INTERAC" under "Frais") is a fee, whatever transfer it was for.
         if (Has(FeeWords) || BankCategories.Map(bankCategory ?? "", -1) == "fees") return Movement.None;
@@ -446,6 +461,23 @@ public sealed class Classifier
         padded.StartsWith(" CARTE ", StringComparison.Ordinal) || padded.StartsWith(" CB ", StringComparison.Ordinal)
         || padded.StartsWith(" PAIEMENT CB ", StringComparison.Ordinal) || padded.StartsWith(" PAIEMENT PAR CARTE ", StringComparison.Ordinal)
         || padded.StartsWith(" ACHAT CB ", StringComparison.Ordinal) || padded.StartsWith(" ACHAT CARTE ", StringComparison.Ordinal);
+
+    /// <summary>
+    /// The keyword category of a French label: a pension is paid every month in place of a salary and counts as one (never
+    /// child support, nor money sent back); what a shop sells is read from the words of its name first.
+    /// </summary>
+    private static string? FrenchKeyword(string padded, string? shop, decimal amount)
+    {
+        bool Has(IEnumerable<string> words) => words.Any(w => padded.Contains(" " + w + " ", StringComparison.Ordinal));
+        if (amount > 0 && Has(FrenchIncomeWords) && !Has(RefundWords) && !Has(["ALIMENTAIRE", "TROP PAYE"])) return "salary";
+        // The health insurance pays back care, and pays the days of a sick or parental leave: those stay income.
+        if (amount > 0 && Has(["CPAM", "ASSURANCE MALADIE"]) && !Has(["IJ", "INDEMNITES", "INDEMNITE", "MATERNITE", "PATERNITE"])) return "refunds";
+        // "*CION" is how a commission is shortened.
+        if (amount <= 0 && Has(["CION"])) return "fees";
+        return shop ?? KeywordCategory(padded, amount);
+    }
+
+    private static readonly string[] FrenchIncomeWords = [.. FrenchBrands.PensionWords, .. FrenchBrands.SalaryWords];
 
     private static string? KeywordCategory(string padded, decimal amount)
     {

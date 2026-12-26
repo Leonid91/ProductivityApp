@@ -90,7 +90,7 @@ internal sealed class AppServices : IDisposable
     };
 
     /// <summary>Raised whenever classification rules change, so existing operations are classified again at start.</summary>
-    private const string RulesVersion = "10";
+    private const string RulesVersion = "11";
 
     public AppServices(string dataDir, string started = "")
     {
@@ -124,6 +124,7 @@ internal sealed class AppServices : IDisposable
         if (Db.GetSetting("rulesVersion") != RulesVersion)
         {
             Transactions.ReapplyRules();
+            Transactions.RecogniseDeferredCards();
             Db.SetSetting("rulesVersion", RulesVersion);
             Logs.Info("app", "Transactions.ReapplyRules", "rulesVersion: " + RulesVersion);
         }

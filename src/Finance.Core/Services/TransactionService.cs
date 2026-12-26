@@ -1,5 +1,6 @@
 using ProductivityApp.Finance.Classification;
 using ProductivityApp.Finance.Model;
+using ProductivityApp.Finance.Parsing;
 using ProductivityApp.Finance.Storage;
 
 namespace ProductivityApp.Finance.Services;
@@ -187,6 +188,8 @@ public sealed class TransactionService(Database db)
         if (!Categories.Exists(input.CategoryId)) throw new ArgumentException($"Unknown category '{input.CategoryId}'.");
         var brand = input.Brand.Trim();
         if (brand.Length == 0) throw new ArgumentException("The brand name is empty.");
+        // The day the bank booked it stays known when the person dates it otherwise.
+        if (t.StatementId is not null && date != t.Date) t.Booked ??= t.Date;
         t.Date = date;
         t.Amount = decimal.Round(input.Amount, 2, MidpointRounding.AwayFromZero);
         t.Brand = brand;
@@ -209,9 +212,34 @@ public sealed class TransactionService(Database db)
     }
 
     /// <summary>
-    /// Re-runs the dictionary over every operation the person has not corrected by hand, then links the movements
-    /// between their own accounts again. Returns how many operations ended up different.
+    /// Dates the card purchases of French accounts the day of the purchase (see <see cref="PurchaseDates"/>), those imported
+    /// before the app did it at import too; an operation the person dated keeps their date.
     /// </summary>
+    private void DateCardPurchases()
+    {
+        var french = db.Accounts().Where(a => a.System == BankingSystem.France).ToDictionary(a => a.Id);
+        if (french.Count == 0) return;
+        var dates = new List<(long, DateOnly, DateOnly)>();
+        foreach (var t in db.AllTransactions())
+            if (t.Booked is null && t.StatementId is not null && french.ContainsKey(t.AccountId) && PurchaseDates.Of(t.RawLabel, t.Date) is { } day && day != t.Date)
+                dates.Add((t.Id, day, t.Date));
+        db.SetDates(dates);
+    }
+
+    /// <summary>
+    /// The French current accounts whose purchases of a month are taken on one day have a deferred debit card: their type
+    /// says it. <paramref name="accountId"/>: only that account (null: every one).
+    /// </summary>
+    public void RecogniseDeferredCards(long? accountId = null)
+    {
+        foreach (var account in db.Accounts().Where(a => a.System == BankingSystem.France && a.Kind == AccountKind.Bank && (accountId is null || a.Id == accountId)))
+        {
+            if (!PurchaseDates.AreDeferred(db.AllTransactions().Where(t => t.AccountId == account.Id && t.Booked is not null).Select(t => (t.Date, t.BookedDay)))) continue;
+            account.Kind = AccountKind.DeferredBank;
+            db.UpdateAccount(account);
+        }
+    }
+
     /// <summary>
     /// The exchange rates used to pair the two halves of a movement between accounts in two currencies (see <see
     /// cref="TransferMatcher.Link"/>); without them, only halves in one currency are paired.
@@ -245,8 +273,13 @@ public sealed class TransactionService(Database db)
         return changed;
     }
 
+    /// <summary>
+    /// Re-runs the dictionary over every operation the person has not corrected by hand, then links the movements
+    /// between their own accounts again. Returns how many operations ended up different.
+    /// </summary>
     public int ReapplyRules()
     {
+        DateCardPurchases();
         var before = db.AllTransactions().ToDictionary(t => t.Id, t => (t.Brand, t.BrandSource, t.CategoryId, t.CategorySource));
         var classifiers = new Dictionary<BankingSystem, Classifier>();
         var accounts = db.Accounts().ToDictionary(a => a.Id);

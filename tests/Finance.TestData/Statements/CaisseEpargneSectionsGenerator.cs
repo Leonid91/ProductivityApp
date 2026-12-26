@@ -85,7 +85,12 @@ public static class CaisseEpargneSectionsGenerator
 
     private static string Balance(decimal v, DateOnly day) => $"SOLDE {(v < 0 ? "DEBITEUR" : "CREDITEUR")} AU {day:dd/MM/yyyy}";
 
-    public static byte[] Pdf(params Account[] accounts)
+    public static byte[] Pdf(params Account[] accounts) => Draw(accounts, accounts);
+
+    /// <summary>One account in detail, the others only listed in the summary (a savings book without operations this month).</summary>
+    public static byte[] PdfListing(Account account, params Account[] listed) => Draw([account, .. listed], [account]);
+
+    private static byte[] Draw(Account[] listed, Account[] accounts)
     {
         QuestPDF.Settings.License = LicenseType.Community;
         return Document.Create(document => document.Page(page =>
@@ -98,7 +103,7 @@ public static class CaisseEpargneSectionsGenerator
             page.Header().Height(60).Text("CAISSE D'EPARGNE EXEMPLE").FontSize(12);
             page.Content().Column(col =>
             {
-                Summary(col, accounts);
+                Summary(col, listed);
                 foreach (var account in accounts) Detail(col, account);
                 col.Item().PaddingTop(6).PaddingLeft(140).Text("Les lignes d'opérations correspondant à des frais et cotisations commencent par une étoile.").FontSize(6.5f);
             });

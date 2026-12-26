@@ -51,12 +51,12 @@ function RegionCard({ region, chosen, onChoose }: { region: RegionPreset; chosen
 
 /**
  * The installation steps, the same on every system: shown while the app is installed, or when it opens for the first time
- * where nothing installs it, and again from Settings > General > Region. The region chosen fills in the next two steps:
- * its currency, exchange rates and banking system, then how dates, amounts, weeks and holidays are shown; each can be
- * changed before it is finished.
+ * where nothing installs it. The region chosen fills in the next two steps: its currency, exchange rates and banking
+ * system, then how dates, amounts, weeks and holidays are shown; each can be changed before it is finished, and later in
+ * Settings, one by one.
  */
 export function RegionSetup() {
-  const { info, settings, closeSetup, finishSetup, fail } = useApp()
+  const { info, settings, finishSetup, fail } = useApp()
   const { installing } = info
   const first = settings.setupDue === 'true'
   const [step, setStep] = useState(0)
@@ -141,7 +141,7 @@ export function RegionSetup() {
           </Box>
         )}
         <Box sx={{ display: 'flex', gap: 1.5 }}>
-          {installing ? <Button disabled={busy} onClick={() => void api.window.close()}>Cancel</Button> : !first && <Button onClick={closeSetup}>Cancel</Button>}
+          {installing && <Button disabled={busy} onClick={() => void api.window.close()}>Cancel</Button>}
           <Box sx={{ flex: 1 }} />
           {step > 0 && <Button disabled={busy} onClick={() => setStep(step - 1)}>Back</Button>}
           {step < 2

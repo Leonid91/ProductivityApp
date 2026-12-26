@@ -1,0 +1,1422 @@
+# Chains of shops, restaurants, garages, laboratories, hotels... found in France, by category.
+# From the brand list of OpenStreetMap (name-suggestion-index 6.0.20250817), without the names that are ordinary words.
+# Name, then "|" and what labels write when it is not the name itself.
+[car]
+123 Pare-Brise
+A+Glass
+Abarth
+Acura
+Afriquia
+Air Liquide
+Aixam
+Alfa Romeo
+Apollo Tyres
+Aston Martin
+Audi
+Auto Sécurité
+AUTOPRIMO
+Autosur
+Autovision
+Avatacar
+Bentley
+BestDrive
+Beyfin
+bike-energy
+BMW
+Bosch Car Service
+Bosch eBike Systems
+Bridgestone
+Bugatti
+BYD
+Cadillac
+Carglass
+Casey's General Store
+ChargePoint
+Chery
+Chevrolet
+Chrysler
+Citgo
+Continental AG
+Cupra
+Dacia
+Daihatsu
+DATS 24
+DEKRA
+Delko
+Distinxion
+Dodge
+Driver Center
+DS Automobiles
+Ducati
+Dunlop
+E.ON Drive
+Ehrle
+Elan
+Electra
+Éléphant Bleu
+Euromaster
+EuroOil
+Eurotyre
+Ewigo
+Fastned
+Ferrari
+Fiat
+Fiat Professional
+First Stop
+Fisker Inc.|FISKER INC;FISKER
+France Pare-Brise
+Geely
+Harley-Davidson
+Haval
+Hino Motors
+Honda
+Hyundai
+Indian Motorcycle
+Infiniti
+Isuzu
+Jaguar
+Jeep
+Kärcher
+Karma Automotive
+Kawasaki
+Kia
+KTM
+Lada
+L'Agence Automobilière
+Lamborghini
+Lancia
+Land Rover
+Lexus
+Ligier Store
+Lucid Motors
+Lukoil
+Lynk & Co
+Maserati
+Mazda
+McLaren
+Mercedes-Benz
+Midas
+Mitsubishi
+Mondial Pare-Brise
+Motrio
+Neste
+NIO|NIO HOUSE;NIO SPACE
+NIO Power|NIO POWER;NIO POWER CHARGER;NIO POWER DESTINATION;NIO POWER SWAP
+Norisko
+NOVUS Glass
+Opel
+Petrol Ofisi
+Petrolimex
+Petronas
+Point S
+Porsche
+Powerdot
+Précisium
+RaceTrac
+Rapid Pare Brise
+Repsol
+Roady
+Rolls-Royce
+Rubis
+Sécuritest
+Škoda
+Speedy
+SsangYong
+Subaru
+Suzuki
+Tamoil
+tankpool24
+Texaco
+Toyota
+ubitricity
+Valero
+Vauxhall
+Vespa
+Vianor
+Volkswagen
+Volkswagen Commercial Vehicles
+Volvo
+Vulco
+Xpeng
+Yamaha
+[education]
+Babilou
+Crèche People & Baby
+ECF
+Guidepost Montessori
+Les Petits Chaperons Rouges
+Pointcode
+[entertainment]
+Boutique Grandes Lignes
+Caribbean Cinemas
+CGR|CGR;CGR CINEMAS
+Cinemark
+Cinépolis
+Cinéville
+GameStop
+Guichet Transilien
+Haut et Court
+iFLY
+K1 Speed
+Kinepolis
+Laser Game Evolution
+Le Five
+Les Écrans de Paris
+Megarama
+Micromania
+MK2
+Warhammer
+YMCA
+[gifts]
+Interflora
+Monceau Fleurs
+Mouvement Emmaüs
+[groceries]
+7-Eleven
+8 à Huit
+Amazon Fresh
+Ben's Cookies
+bi1
+Bio C' Bon
+Biomonde
+Bon App!
+Casino
+Cavavin
+Centre Commercial E.Leclerc
+Cerise et Potiron
+CocciMarket
+CocciMarket City
+Coccinelle Express
+Coccinelle Supermarché
+Colruyt
+Comtesse du Barry
+Coop Atlantique
+Costcutter
+Côté Nature
+Dammann Frères
+day by day
+De Neuville
+Dia Market
+Dufoux Chocolats
+E.Leclerc|STATION SERVICE E LECLERC
+Eataly
+Écomiam
+Épi Service
+Hmarket
+Hypercacher
+Jeff de Bruges
+Kusmi Tea
+La Cervoiserie
+Läderach
+Lawson
+Le Chocolat Alain Ducasse
+le marché d'à côté
+Leader Price
+L'Eau Vive
+Leonidas
+Les Comptoirs De La Bio
+Les Éleveurs de la Charentonne
+Lindt
+Ma Ferme en Ville
+Makro
+Mangeons Frais
+Marks & Spencer|MARKS & SPENCER;M&S FOODHALL;M&S SIMPLY FOOD;M&S OUTLET
+Migros
+Mini Mix
+Nespresso
+NOUS anti-gaspi
+Palais des Thés
+Panier Sympa
+Provenc'halles
+Proxi|PROXI;PROXI SUPER
+QuikTrip
+Satoriz
+Sligro
+Spar|EUROSPAR
+Stop Cafe
+Supeco
+Tesco
+Tesco Express
+Tesco Extra
+Thiriet
+Tiger Mart
+Transgourmet
+TWG Tea
+V and B
+Viveco
+vomFASS
+Votre Marché
+Yves Thuriès
+[health]
+9Round
+Acuitis
+Alain Afflelou
+Amplifon
+Anton & Willem
+Anytime Fitness
+Atol
+Audika
+Audilab
+Audition Conseil
+Audition Santé
+Barry's
+Basic-Fit
+Bastide le confort médical|BASTIDE LE CONFORT MEDICAL;BASTIDE
+Benoit Audition
+Bio-Val
+Bioaxiome
+Bioclinic
+Biofutur
+Biogroup
+Biolab Avenir
+Biolaris
+Bioliance
+Biopath
+Biopath Unilabs
+Biorylis
+Biosites
+Bodystreet
+Cedibio Unilabs
+Cerballiance
+CrossFit
+Dentix
+Dyomedea-Neolab
+E.Leclerc Parapharmacie
+Écouter Voir
+Eurofins Biolab
+Eylau Unilabs
+FITINN
+Fitness Park
+Générale d'Optique
+GrandOptical
+Hans Anders
+Holmes Place
+Ideal Audition
+Jimmy Fairly
+JOHN REED Fitness
+KeepCool
+Krys
+Laboratoire de biologie médicale
+Laborizon Maine Anjous|LABORIZON MAINE ANJOUS;LABORIZON MAINE ANJOU
+Labouest
+L'Appart Fitness
+Liberty Gym
+Lissac
+L'Orange Bleue
+Lynx Optique
+Magic Form
+Mediprix
+Mirialis
+Mister Spex
+Neoness
+Oliver Peoples
+Optic 2000
+Optical Center
+Opticalia
+Oriade-Noviale
+Ray-Ban
+Sonance Audition
+Specsavers
+Sunglass Hut
+Synlab
+Unibio
+Unilabs BioCT
+Unilians
+Vision Express
+Vita Liberté
+Watsons
+World Gym
+[housing]
+Activ'expertise
+Barnes
+Cabinet Bedin
+CBRE
+Century 21
+Cimm Immobilier
+Coldwell Banker
+Cushman & Wakefield
+Engel & Völkers
+Guy Hoquet
+Human Immobilier
+JLL
+Keller Williams Realty
+Knight Frank
+Laforêt
+LJ Hooker
+Nestenn
+Orpi
+RE/MAX
+Savills
+Shurgard|SHURGARD;SHURGARD SELF STORAGE
+Stéphane Plaza Immobilier
+Une pièce en plus
+von Poll Real Estate
+Winkworth
+[insurance]
+Assu 2000
+Mapfre
+Mutuelle de Poitiers Assurances
+Prévoir Assurances
+[personal]
+Adopt'
+Aesop
+Avon
+Bath & Body Works
+Beauty Success
+Bleu Libellule
+Bobbi Brown
+Body Minute
+Camille Albane
+Carlance
+Coiff&Co
+Dépil Tech
+Dessange
+Diptyque'
+Equivalenza
+Esthetic Center
+Faberlic
+Fabio Salsa
+Franck Provost
+Frédéric Moreno
+Gouiran Beauté
+Granado
+Guinot
+Inglot
+itStyle
+Jean Louis David
+Jo Malone
+Jurlique
+Kiehl's
+KIKO Milano
+Kruidvat
+La Boutique du Coiffeur
+L'Occitane
+Lush
+MAC Cosmetics
+Malin+Goetz
+Marionnaud
+Morphe
+Nature Republic
+New Style
+Normal
+OldBoy
+PUPA Milano
+QB HOUSE
+Qipao
+Rituals
+Sabon
+Saga Cosmetics
+Saint Algue
+Sally Beauty
+Shiseido
+Tchip
+The Body Shop
+Toni & Guy
+Une Heure Pour Soi
+Vog Coiffure
+Yves Rocher
+[restaurants]
+3 Brasseurs
+Açaí Concept
+Amorino
+Ange|ANGE;BOULANGERIE ANGE
+Applebee's Neighborhood Grill & Bar|APPLEBEES NEIGHBORHOOD GRILL & BAR;APPLEBEES
+% Arabica
+Au Bureau
+Au Pain de mon Grand-Père
+Auntie Anne's
+Autogrill
+Bagel Corner
+Banette
+Basilic & Co
+Baskin-Robbins
+bb.q Chicken
+BEFeD
+Belushi's
+Ben & Jerry's
+Big Fernand
+Bistro Régent
+Black Sheep Coffee
+Boulangerie Feuillette
+Boulangerie Louise
+BrewDog
+Brut Butcher
+Buffalo Grill
+Café Amazon
+Cafe Coffee Day
+Cafe Frei
+Café Joyeux
+Caffè Pascucci
+Campaillette
+Carl's Jr.
+Chamas Tacos
+Chatime
+Chez l'Ancien
+Chicken Street
+Chili's
+China Wok
+Çiğköftem
+Cinnabon
+Class'croute
+Coffee Lab
+Coffee Republic
+Coffee Time
+Coffeeshop Company
+Cojean
+Cold Stone Creamery
+Columbus Café & Co
+Côté Sushi
+Courtepaille
+Dairy Queen
+Délifrance
+Denny's
+Ding Tea
+Domino's
+Doppio Malto
+EL&N
+Eric Kayser
+Es Teler 77
+Exki
+Extreme Pizza
+Festival des Pains
+Fireaway|FIREAWAY;FIREAWAY PIZZA
+Five Guys
+Flower Burger
+Flunch
+Fogo de Chão
+Foodmaker
+G La Dalle
+Gloria Jean's
+Grom
+Häagen-Dazs
+Haidilao Hot Pot
+Happy Lemon
+Hard Rock Cafe
+Hardee's
+Hesburger
+Hippopotamus
+Honest Greens
+Hooters
+Hui Lau Shan
+IHOP
+Indiana Café
+Ippudo
+Island Poké
+Joe & The Juice
+Johnny Rockets
+Jollibee
+Joys Tacos
+Juan Valdez Café
+Julius Meinl
+KBTR
+King Kebab
+Krispy Kreme
+Kung Fu Tea
+La Boîte à Pizza
+La Croissanterie
+La Panetière
+La Pataterie
+La Talemelerie
+L'Atelier Papilles
+Le Kiosque à Pizzas
+Le Pain du Jour
+Le Pain Quotidien
+Le Pétrin Ribeïrou
+Le Tacos de Lyon
+Léon de Bruxelles
+Les Burgers de Papa
+Les Fournils de France
+Little Caesars
+Llaollao
+Long John Silver's
+L'Osteria
+Lotteria
+Loving Hut
+Luckin Coffee
+machi machi
+Maison Bécam
+Maison Planchot
+Ma'loa
+Malvón
+Marble Slab Creamery
+Marrybrown
+MásQMenos
+McCafé
+MealTime Malatang
+MEUH! Restaurant
+Millie's Cookies
+Mission BBQ
+Mister Donut
+Momen'Tea
+Mr. Pretzels
+Mr. Sub
+New School Tacos
+Ninkasi
+Nobu
+NUTTEA
+Oakberry Açaí bowls
+Ogi Berri
+Old Chang Kee
+Old Wild West
+OldTown White Coffee
+OneZo Tapioca
+O'Tacos
+Outback Steakhouse
+Panda Express
+Papa John's
+PappaRich
+PB Poulet Braisé
+Pekara
+Pelicana|PELICANA;PELICANA CHICKEN
+Pepper Lunch
+Pinkberry
+Pita Pit
+Pitaya
+Pizza Cosy
+Pizza Inn
+Pizza Nova
+Pizza Paï
+Poivre Rouge
+Pokawa
+Poke House
+Pollo Campero
+Pollo Tropical
+Pomme de Pain
+Popeyes
+Potato Corner
+Pret A Manger
+Quick
+Quiznos
+Red Lobster
+Ristorante Del Arte
+Romantik Hotels & Restaurants|ROMANTIK HOTELS & RESTAURANTS;ROMANTIK RESTAURANT;ROMANTIK HOTEL
+Ronde des Pains
+Royal Kebab
+Royaltea
+Ruby Tuesday
+Sadaharu Aoki
+Saizeriya
+Saravanaa Bhavan
+Sbarro
+Seattle's Best Coffee
+Segafredo
+Shake Shack
+Shakey's
+Signorizza
+smöoy
+Sophie Lebreuilly
+Spizzico
+Sushi Shop
+Taco Bell
+Tacos Avenue
+Takos King
+TCBY
+Telepizza
+TGI Fridays
+The Chicken Rice Shop
+The Coffee
+The Coffee Bean & Tea Leaf
+Tiger Sugar
+Tony Roma's
+Tutti Pizza
+Uncle Tetsu's Cheesecake
+Wagamama
+Wayback Burgers
+Wendy's
+Wild & The Moon
+Wild Bean Cafe
+Wingstop
+Wok to Walk
+XiaoLongKan
+Xing Fu Tang
+Yi Fang Tea
+Yogen Früz
+Yogorino
+Yogurt Factory
+[shopping]
+& Other Stories
+585 Gold
+5àsec
+À l'Aise Breizh
+A. Lange & Söhne
+A.S.Adventure
+Abercrombie & Fitch
+Ace Hardware
+Action
+Adidas
+Adidas Originals
+Aeropostale
+Agatha
+Agent Provocateur
+Agnès B.
+Aigle
+Aldo
+Alexander McQueen
+Alice Délice
+Allbirds
+AllSaints
+Alltricks
+Altınbaş
+American Vintage
+Animalis
+Antoine et Lili
+Antonelle
+APM Monaco
+Aristocrazy
+Armand Thiery
+Armani Exchange
+Armor Lux
+Arthus Bertrand
+Asian Paints
+ASICS
+Au vieux campeur
+Aubade
+Aubert
+Audemars Piguet
+Autour de Bébé
+AW LAB
+Ba&sh
+Balenciaga
+Baleno
+Banana Moon
+Banana Republic
+Barbour
+Bata
+Baume & Mercier
+Bébé 9
+Bershka
+Besson Chaussures
+Betty Barclay
+Bexley
+BigMat
+Bijou Brigitte
+Billabong
+Bimba y Lola
+Birkenstock
+Bizzbee
+Black Red White
+Blackstore
+Bocage
+BoConcept
+Body Glove
+Boesner
+BOGGI Milano
+Bogner
+Bolia
+Bonne Gueule
+Bonobo
+Bosch
+Botanic
+Bottega Veneta
+Bouticycle
+Brandy Melville
+BRAX
+Bréal
+Breitling
+Brice
+Brico
+Brico Cash
+Brico Dépôt
+Bricomarché
+Bricopro
+Bricorama
+Brooks Brothers
+Brunello Cucinelli
+Buccellati
+Buchhandlung Walther König
+bulthaup
+Burberry
+Bureau Vallée
+Burton
+But
+C&A
+Cache Cache
+Café Coton
+Calida
+Call It Spring
+Calliope
+Calvin Klein
+Calzedonia
+Camaïeu
+Camel Active
+Canada Goose
+Canali
+Carhartt Work in Progress
+Caroll
+Carré Blanc
+Cartier
+Casetify
+Cash Converters
+Cash Express
+Catimini
+Celio
+Centrakor
+CGED
+Chanel
+Chateau d'Ax
+Chaumet
+Chaussea
+Chaussexpo
+Chausson Matériaux
+Chevignon
+Chicco
+Christine Laure
+Cigusto
+claire's
+Classic All Blacks
+Claudie Pierlot
+Cleor
+Cole Haan
+Colin's
+Columbia
+Comptoir des Cotonniers
+Conforama
+Copy-Top
+Cosmoparis
+Cotélac
+Cotton On
+Cotton On Kids
+Courir
+Crocs
+Cuisinella
+Cultura
+Culture Vélo
+Cyclable
+Cyrillus
+Damart
+Dan John
+Darjeeling
+De Fursac
+Decimas
+DeFacto
+Deichmann
+Des Petits Hauts
+Descamps
+Desigual
+Devernois
+Devred
+Dim
+Dinh Van
+Dior
+Disney Store
+DistriCenter
+DKNY
+Dolce & Gabbana
+Dolcezza
+Dr. Martens
+Dress Barn
+Du Bruit dans la Cuisine
+Du Pareil au Même
+Dufry
+Dulux Paints
+Dune London
+dunhill
+E.Leclerc Brico
+E.Leclerc Espace Culturel
+E.Leclerc Jardi
+Easycash
+Ecco
+Eden Park
+Ekosport
+El Ganso
+Électro Dépôt
+Elena Mirò
+Elisabetta Franchi
+Emporio Armani
+Enza Home
+Éram
+Éric Bompard
+Escada
+Espace Montagne
+Essentiel Antwerp
+Etam
+ETRO
+Euronics
+Faguo
+Falconeri
+Farrow & Ball
+Fastrack
+Fathers & Sons
+Fendi
+Figaret
+Fila
+Fitshop
+Flying Tiger Copenhagen|FLYING TIGER COPENHAGEN;FLYING TIGER
+Foot Locker
+Foot Solutions
+Forever 21
+Fossil
+Foussier
+France Literie
+France Loisirs
+Free Lance
+French Connection|FRENCH CONNECTION;FCUK
+Fusalp
+G-Star Raw
+Gaggenau
+Gamm Vert
+GANT
+Gato Preto
+Gedimat
+Gémo
+Georges Rech
+Geox
+Gerry Weber
+GiFi
+Giordano
+Giorgio Armani
+Gitem
+Givenchy
+GO Sport
+Golden Goose
+Grain de Malice
+Grand Litier
+Gucci
+Gudrun Sjödén
+Guess|GUESS;GUESS ACCESSORIES
+Guy Degrenne
+H. Stern
+Hackett London
+Hagebaumarkt
+HalfPrice
+Hanesbrands
+Happy Socks
+Harmont & Blaine
+Havaianas
+Helly Hansen
+HEMA
+Herman Miller
+Hermès
+Heytens
+Histoire d'Or
+Hoka
+Hollister
+House of Hoops
+Hugo Boss|HUGO BOSS;BOSS
+Hush Puppies
+Husqvarna
+Ikks
+Intersport
+Intimissimi
+Intimissimi Uomo
+IQOS
+IWC
+Ixina
+IZOD
+J.M. Weston
+Jacadi
+Jack & Jones
+Jack Wolfskin
+Jaeger-LeCoultre
+Jardiland
+JB Martin
+JD Sports
+Jennyfer
+Jil Sander
+Jimmy Choo
+Jonak
+Jotun
+JouéClub
+Jules
+Julien d'Orcel
+JYSK
+K-Way
+Kalyan Jewellers
+Kaporal
+Karl Lagerfeld
+Karl Marc John
+Kartell
+Kenzo
+Kids Foot Locker
+Kiğılı
+Kiloutou
+King Jouet
+Kodak Express
+Kookaï
+Koton
+Kujten
+Kunz Pressing
+La Casa de las Carcasas
+La Civette
+La Compagnie des Petits
+La Compagnie du Lit
+La Fée Maraboutée
+La Foir'Fouille
+La Grande Récré
+La Halle|LA HALLE;LA HALLE AUX CHAUSSURES
+La Procure
+La Vie en Rose
+LaColada
+Lacoste
+Lapeyre
+Lavomatic
+LC Waikiki
+LDLC
+Le Coq Sportif
+Le Creuset
+Le Roi du Matelas
+Le Slip Français
+Le Temps des Cerises
+Lee Cooper
+Lego
+Levi's
+Ligne Roset|LIGNE ROSET;ROSET
+Linvosges
+Liu Jo
+Loding
+Longchamp
+Longines
+Loro Piana
+Louis Pion
+Louis Vuitton
+Lovisa
+Loxam
+Luisa Spagnoli
+Lululemon
+Lumas
+Madame Coco
+Mag Presse
+Magasin Vert
+Maison 123
+Maison de la Literie
+Maison de la Presse
+Maison Margiela
+Maisons du Monde
+Maje
+Manège à Bijoux
+Manfield
+Mango
+Marc Cain
+Marc Jacobs
+Marc O'Polo
+Marc Orian
+Marella
+Marina Rinaldi
+Martinizing Dry Cleaning
+Massimo Dutti
+Materiel-velo.com
+MATY
+Mauboussin
+Maurices
+Max et Moi
+Max Mara
+MAX&Co.
+Maxi Bazar
+Maxi Zoo
+Maxilivres
+Mayoral
+MDA
+Médor et Compagnie
+Mephisto
+Merrell
+Mes Demoiselles Paris
+Messika
+Meubles Gautier
+Mexx
+Michael Kors
+Miele
+Minelli
+Miniso
+Mise au Green
+Mobalpa
+Mobilier de France
+Mömax
+Momoni
+Moncler
+Mondial Tissus
+Mondovélo
+Monki
+Monsieur Meuble
+Monsieur Store
+Montblanc
+Montres and Co
+Mothercare
+Movado
+Mr.Bricolage
+MS Mode
+Muji
+Musterring
+NAF NAF
+NAME IT
+Napapijri
+Natalys
+Nature & Découvertes
+Natuzzi
+Nautica
+New Balance
+New Look
+New Man
+New Yorker
+Nike
+Nike Clearance Store
+Nike Factory Store
+Nike Well Collective
+North Sails
+NOZ
+Off-White
+Office Depot
+Okaïdi
+Old Navy
+O'Neill
+ONLY & SONS
+Orcanta
+Orchestra
+orsay
+OshKosh B'gosh
+OVS
+OVS Kids
+Oysho
+Pandora
+Panerai
+Parfois
+Patagonia
+Pataugas
+Patek Philippe
+Payless ShoeSource
+Pendleton
+Pepe Jeans
+Petit Bateau
+Phildar
+Piaget
+Pierre Cardin
+Pimkie
+Pinko
+Poggenpohl
+Point P
+Point Vert
+Polo Ralph Lauren
+Poltrona Frau
+Poltronesofà
+Pom d'Api
+Porcelanosa
+Porsche Design
+Pottery Barn|POTTERY BARN;POTTERY BARN KIDS
+Prada
+Prénatal
+Pressing
+Princesse tam.tam
+PRO&Cie
+Promod
+Pull & Bear
+Puma
+Puma Outlet
+Punt Roma
+Quiksilver
+R.M.Williams
+RadioShack
+Reebok
+Relay
+Rexel
+Rieker
+Rimowa
+Riu Paris
+Roberto Cavalli
+Roche Bobois
+Rockport
+Rodd & Gunn
+Roger Dubuis
+Rolex
+RougeGorge
+s.Oliver
+Søstrene Grene
+Saint Laurent
+Salamander
+Salomon
+Salvatore Ferragamo
+Samsonite
+Samsung
+San Marina
+Sandro
+Schmidt
+Scotch & Soda
+Sebago
+Seidensticker
+Seiko
+Serge Blanco
+Sergent Major
+Sézane
+Sfera
+Sherwin-Williams
+SieMatic
+Sinéquanone
+Sinsay
+Skechers
+Smyths
+Snipes
+SoCoo'c
+Soeur
+Sonepar
+Sony
+Sony Centre
+Specialized
+Speed Queen
+Sport 2000
+Sports Authority
+Sports Direct
+Stefanel
+Stella McCartney
+Stihl
+Stokomani
+Stradivarius
+Stuart Weitzman
+Suavinex
+Sud Express
+Suitsupply
+Superdry
+Swarovski
+Swatch
+Tabac Presse
+Tabacs
+TAG Heuer
+Takko Fashion|TAKKO FASHION;TAKKO
+Tally Weijl
+Tamaris
+Tape à l'Œil|TAPE A LOEIL
+Tartine et Chocolat
+Tati
+Ted Baker
+Tempur
+Tescoma
+Tezenis
+The Athlete's Foot
+The Conran Shop
+The Kooples
+The North Face
+The Walking Company
+Thom Browne
+Thomas Sabo
+Tiffany & Company
+Timberland
+Tissot
+Tod's
+Tom & Co
+Tom Ford
+Tom Tailor
+Tommy Hilfiger
+Tommy Hilfiger Kids
+Toolstation
+Topman
+Topshop
+Trespass
+Truffaut
+TSUTAYA
+Tumi
+U.S. Polo Assn.
+UGG
+Ulla Popken
+Un Jour Ailleurs
+Under Armour
+Under Armour Youth
+Undiz
+United Colors of Benetton|UNITED COLORS OF BENETTON;BENETTON
+Urban Outfitters
+Vacheron Constantin
+Valentino
+Valmano
+Van Heusen
+Vanessa Bruno
+Vans
+Vapostore
+Vero Moda
+Versace
+Vertbaudet
+Vib's
+Vicomte A
+Victoria's Secret
+Vilebrequin
+Villaverde
+Villeroy & Boch
+Volcom
+Wacoal
+Weekend Max Mara
+Weldom
+Wempe
+west elm
+WHSmith
+Wolford
+Women'secret
+World Duty Free
+Würth
+XXXLutz
+Yataş Bedding
+YellowKorner
+Yesss Électrique
+Yves Delorme
+Zadig & Voltaire
+Zeeman
+Zegna
+Zilli
+[telecom]
+Huawei
+T-Mobile
+Xiaomi
+[transport]
+C.vélo
+Donkey Republic
+IDEcycle
+Le Vélo par TBM
+Libélo
+Métrovélo
+Optymo
+Swapfiets
+VCUB
+Velektro
+Vélibleu
+Vélolib
+V'Lille
+Yélo
+[travel]
+AC Hotel
+Adagio
+Akena
+Alila
+Aloft
+Alua Hotels & Resorts|ALUA HOTELS & RESORTS;ALUA
+Anantara
+ANdAZ
+Appart'City
+Ascend Hotel Collection
+Autograph Collection
+Avis
+B&B Hotels|B&B HOTELS;B&B HOTEL
+Balladins
+Banyan Tree
+Belmond
+Best Western
+Best Western Plus
+Best Western Premier
+Brit Hotel
+Bulgari|BULGARI;BVLGARI
+BW Premier Collection
+BW Signature Collection
+Campanile
+citizenM
+Club Wyndham
+Comfort Suites
+Crowne Plaza
+Curio Collection
+Destination by Hyatt
+Diamond Resorts
+DoubleTree
+E.Leclerc Location
+easyHotel
+Europcar
+Exe Hotels
+Executive Residency
+Fairmont
+Fasthôtel
+Flight Centre
+Four Points by Sheraton
+Four Seasons
+Fram
+Golden Tulip
+Grand Hyatt
+Green Motion
+H10 Hotels
+Hard Rock Hotel
+Havas Voyages
+Hertz
+Holiday Inn
+Holiday Inn Express
+Holiday Inn Express & Suites
+@HOME
+Hotel Indigo
+hotelF1
+Howard Johnson
+Hyatt
+Hyatt Centric
+Hyatt House
+Hyatt Place
+Hyatt Regency
+Ibis
+Ibis Budget
+Ibis Styles
+INNSiDE by Meliá
+InterContinental
+JdV by Hyatt
+JO&JOE
+JW Marriott
+Kempinski
+Kimpton
+Kuoni
+Kyriad
+Langham Hotels & Resorts
+Le Méridien
+Localiza
+Logis Hotels
+Mama Shelter
+Mandarin Oriental Hotel
+ME by Meliá
+Meininger
+Meliá
+Mercure
+MGallery
+Motel One
+Mövenpick
+Moxy
+NH Collection Hotels
+NH Hotels|NH HOTELS;NH HOTEL
+nhow
+Nouvelles Frontières
+Novotel
+Pan Pacific
+Park Hyatt
+Park Inn
+Park Plaza|PARK PLAZA;PARK PLAZA HOTELS
+PARKROYAL
+Payless
+Première Classe
+Promovacances
+Pullman
+Radisson
+Radisson Blu
+Radisson Collection
+Radisson RED
+Ramada
+Relais & Châteaux
+Rent A Car
+Residence Inn
+Room Mate
+Rosewood
+Selectour
+Sheraton
+Six Senses
+SIXT
+Sofitel
+Sonder
+St Christopher's Inn
+St. Regis
+STA Travel
+Sure Hotel
+Sure Hotel Collection
+Swiss-Belhotel
+Swiss-Belinn
+Swissôtel
+Tapestry Collection
+The Hoxton
+The Luxury Collection
+The Originals Access
+The Originals Boutique
+The Originals City
+The Originals Collection
+The Originals Relais
+The Originals Residence
+The Ritz-Carlton
+Thomas Cook
+Toyoko Inn
+Tribute Portfolio
+TUI
+Turkish Airlines
+Ucar
+Unbound Collection
+Van der Valk|VAN DER VALK;VAN DER VALK HOTEL
+Viajes El Corte Inglés
+Vienna House
+W Hotels
+Waldorf Astoria
+Westin|WESTIN;THE WESTIN
+WorldHotels|WORLDHOTELS;WORLDHOTEL
+Wyndham
+Wyndham Garden
+Wyndham Grand
+YOTEL

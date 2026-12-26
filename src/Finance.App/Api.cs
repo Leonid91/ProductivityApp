@@ -492,6 +492,7 @@ internal static class Api
             periodEnd = p.PeriodEnd?.ToString("yyyy-MM-dd"),
             p.Currency,
             kind = d.Kind,
+            deferredCard = d.DeferredCard,
             accountId = d.AccountId,
             p.Bank,
             p.Last4,

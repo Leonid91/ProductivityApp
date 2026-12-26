@@ -28,7 +28,7 @@ public static partial class AccountSections
     [GeneratedRegex(@"\b(SOLDE PRECEDENT|ANCIEN SOLDE|SOLDE (CREDITEUR |DEBITEUR )?AU|SOLDE INITIAL|SOLDE D'OUVERTURE|OPENING BALANCE|PREVIOUS BALANCE|BEGINNING BALANCE|STARTING BALANCE|BALANCE (BROUGHT )?FORWARD)\b")]
     private static partial Regex OpeningWords();
 
-    /// <summary>The accounts of the file, or a single section (the whole file) when it holds one account.</summary>
+    /// <summary>The accounts of the file, or a single section (the whole file) when it holds one account; its title is empty when none is printed.</summary>
     public static List<Section> Split(IReadOnlyList<PageWords> pages)
     {
         var lines = pages.SelectMany(p => Lines(p).Select(l => (Page: p.Number, Line: l))).ToList();
@@ -54,7 +54,8 @@ public static partial class AccountSections
             if (!opens) while (from > 0 && lines[from - 1].Page == lines[i].Page && (titles.Count == 0 || from - 1 > titles[^1].Index)) from--;
             titles.Add((from, key, Name(lines[i].Line.Text)));
         }
-        if (titles.Count < 2) return [new Section("", "", pages)];
+        if (titles.Count == 0) return [new Section("", "", pages)];
+        if (titles.Count == 1) return [new Section(titles[0].Title, titles[0].Key, pages)];
 
         // The first page's heading (above the first account): the bank, the date of the statement. Lines naming
         // accounts (the summary of balances) are left out, so each account only sees its own name.

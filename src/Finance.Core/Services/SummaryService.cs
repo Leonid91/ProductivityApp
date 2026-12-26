@@ -513,7 +513,7 @@ public sealed class SummaryService(Database db)
 
     private static Transaction Copy(Transaction t, decimal amount, string currency, decimal? earned) => new()
     {
-        Id = t.Id, AccountId = t.AccountId, StatementId = t.StatementId, Date = t.Date, Amount = amount, Currency = currency,
+        Id = t.Id, AccountId = t.AccountId, StatementId = t.StatementId, Date = t.Date, Booked = t.Booked, Amount = amount, Currency = currency,
         RawLabel = t.RawLabel, MerchantKey = t.MerchantKey, Brand = t.Brand, BrandSource = t.BrandSource, CategoryId = t.CategoryId,
         CategorySource = t.CategorySource, Note = t.Note, BankCategory = t.BankCategory, LinkedId = t.LinkedId, Earned = earned,
     };

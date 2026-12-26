@@ -1999,3 +1999,39 @@ real app with `tools/e2e/perf.mjs`.
 - Not run on a real Mac or Linux computer.
 - Unit 5634/5634. Integration 1386/1386, 2 skipped. Page 67/67. 0 compiler warnings.
 - End-to-end: 280/280 (WebView2, Debug build).
+
+## December 26th, 2026 - French statements: real purchase dates, deferred debit cards, French shops - Commit 71
+
+### Added
+- Account type "Current account (deferred debit card)" for the French banking system: the purchases of the month are taken
+  from the account in one go, each with its own date. Import proposes it when the statement shows it; accounts already
+  imported are recognised when the app opens.
+- French labels are read with French words and names, all inside the app:
+  - about 380 brands and organisations written by hand with the abbreviations banks and card terminals use, 1,400 chains
+    of the brand list of OpenStreetMap, and the words that name a kind of shop (BOUCHERIE, PHIE, CABINET DE RADIOLOGIE);
+  - DAC (distributeur automatique de carburant), CARBURANT, STATION: a fuel pump. "CARREFOUR DAC" is "Carrefour Fuel" in
+    Car & fuel, no longer the supermarket;
+  - names cut by the terminal ("AUCHAN CARBURAN"), words run together ("CARREFOURDAC PL"), payment collectors and legal
+    forms in front of the shop's name.
+- French pensions (Assurance retraite, Agirc-Arrco and the other funds) and transfers naming a pay count as salary from the
+  first statement.
+
+### Changed
+- French accounts: a purchase or withdrawal has the date written in its label ("FACT DDMMYY", "CARTE DD/MM/YY"...), not the
+  day the bank took it. It counts in the month it was made. The bank's day is kept for the balance. Operations already
+  imported are dated again when the app opens; a date set by hand stays.
+- What a health insurer or the Assurance Maladie pays back is a refund.
+- The region is asked when installing only: its row in Settings is gone. Currency, date format, amounts and the other
+  settings are still changed one by one there.
+
+### Fixed
+- A current account listed with a savings book in the statement's summary was named "Savings".
+- Settings, Bank Configuration: the end of a long account name was hidden.
+
+### Checked
+- 682 operations of 17 public French statements: 301 without a recognised shop or category before, 149 now.
+- Unit 5782/5782. Integration 1406/1406, 2 skipped. Page 67/67. 0 compiler warnings.
+- Steps, with the Internet blocked (region.mjs): 20/20.
+- Installation of the Windows file through the app off-screen (install.mjs): 16/16.
+- End-to-end: 280/280 (WebView2).
+- Not run on a real Mac or Linux computer.

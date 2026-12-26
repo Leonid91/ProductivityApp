@@ -13,6 +13,8 @@ public sealed class DraftRow
 {
     public int Index { get; set; }
     public DateOnly Date { get; set; }
+    /// <summary>The day the bank printed: the same, but for a French card purchase (see <see cref="PurchaseDates"/>).</summary>
+    public DateOnly Booked { get; set; }
     public string Label { get; set; } = "";
     public decimal Amount { get; set; }
     public decimal? Balance { get; set; }
@@ -51,6 +53,9 @@ public sealed class ImportDraft
     public DateFormat? ChosenDateFormat { get; set; }
     /// <summary>The currency of the account or bank chosen: a file that names none is in it (null before one is chosen).</summary>
     public string? ChosenCurrency { get; set; }
+
+    /// <summary>The purchases of a month are taken on one day: the account's card is a deferred debit card (France).</summary>
+    public bool DeferredCard { get; set; }
 
     /// <summary>The name of the bank chosen for the file (null: none yet).</summary>
     public string? ChosenBank { get; set; }
@@ -130,7 +135,8 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
             drafts[0].Others.AddRange(drafts.Skip(1));
             return drafts[0];
         }
-        return PdfDraft(fileName, hash, bytes, pages);
+        // The title of the only account says what it is: the savings books listed above it are others.
+        return PdfDraft(fileName, hash, bytes, pages, sections[0].Title.Length > 0 ? sections[0] : null);
     }
 
     private ImportDraft FileDraft(string fileName, string hash, byte[] bytes)
@@ -194,13 +200,13 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
         // A file that names no currency is in that of its account or bank, once chosen; the person's own before.
         var currency = draft.ChosenCurrency is { Length: 3 } chosen ? chosen : defaultCurrency();
         if (draft.Pages.Count == 0)
-            draft.Parse = ReadFile(draft.Bytes, draft.FileName, draft.Kind, currency, draft.DateFormat);
+            draft.Parse = ReadFile(draft.Bytes, draft.FileName, draft.Kind == AccountKind.DeferredBank ? AccountKind.Bank : draft.Kind, currency, draft.DateFormat);
         else
         {
             var hint = draft.Kind switch
             {
                 AccountKind.CreditCard => StatementKindHint.CreditCard,
-                AccountKind.Bank or AccountKind.Savings => StatementKindHint.Bank,
+                AccountKind.Bank or AccountKind.DeferredBank or AccountKind.Savings => StatementKindHint.Bank,
                 _ => StatementKindHint.Auto,
             };
             var t = draft.Template;
@@ -237,13 +243,15 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
     private void Fill(ImportDraft draft)
     {
         var classifier = transactions.NewClassifier(draft.System);
-        var kind = draft.Kind ?? draft.Parse.Kind;
+        // A French card purchase is dated the day of the purchase, not the day the bank took the money.
+        var dates = draft.Parse.Rows.Select(r => draft.System == BankingSystem.France ? PurchaseDates.Of(r.Label, r.Date) ?? r.Date : r.Date).ToList();
+        draft.DeferredCard = draft.System == BankingSystem.France && PurchaseDates.AreDeferred(dates.Zip(draft.Parse.Rows, (d, r) => (d, r.Date)).Where(x => x.d != x.Date));
         draft.Rows = draft.Parse.Rows.Select((r, i) =>
         {
             var c = classifier.Classify(r.Label, r.Amount, r.BankCategory);
             return new DraftRow
             {
-                Index = i, Date = r.Date, Label = r.Label, Amount = r.Amount, Balance = r.Balance, MerchantKey = c.MerchantKey, BankCategory = r.BankCategory,
+                Index = i, Date = dates[i], Booked = r.Date, Label = r.Label, Amount = r.Amount, Balance = r.Balance, MerchantKey = c.MerchantKey, BankCategory = r.BankCategory,
                 Brand = c.Brand, BrandSource = c.BrandSource, CategoryId = c.CategoryId, CategorySource = c.CategorySource,
                 Page = r.Page, Top = r.Top,
             };
@@ -293,6 +301,7 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
     /// the same day are two operations, and a card payment is never taken for a transfer of the same amount.
     /// </summary>
     /// <remarks>
+    /// The day is the one the bank booked, then that of the purchase (a deferred debit card's: one file can give either).
     /// Then, among what is left on both sides, the same operation dated up to <see cref="DateShift"/> days apart (one
     /// file gives the day of the purchase, the other the day it was posted), but only when one of the two files covers
     /// the other's day without holding the operation itself: a file that covers a day and has nothing on it for that
@@ -305,19 +314,27 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
     {
         foreach (var r in draft.Rows) r.Duplicate = false;
         if (accountId is null || draft.Rows.Count == 0) return;
-        var from = draft.Rows.Min(r => r.Date);
-        var to = draft.Rows.Max(r => r.Date);
-        var pool = db.TransactionsForAccount(accountId.Value, from.AddDays(-DateShift), to.AddDays(DateShift)).ToList();
+        var from = draft.Rows.Min(r => r.Booked);
+        var to = draft.Rows.Max(r => r.Booked);
+        var pool = db.TransactionsForAccount(accountId.Value, from.AddDays(-DateShift - PurchaseDates.MaxDays), to.AddDays(DateShift)).ToList();
         var left = new HashSet<long>(pool.Select(t => t.Id));
-        var exact = pool.GroupBy(t => (t.Date, t.Amount)).ToDictionary(g => g.Key, g => g.ToList());
-        var unmatched = new List<DraftRow>();
-        foreach (var r in draft.Rows)
+        var unmatched = draft.Rows;
+        void Match<TDay>(Func<Transaction, TDay> stored, Func<DraftRow, TDay> read) where TDay : notnull
         {
-            var same = exact.GetValueOrDefault((r.Date, r.Amount))?.FirstOrDefault(t => left.Contains(t.Id) && SameOperation(t.RawLabel, r.Label));
-            if (same is null) { unmatched.Add(r); continue; }
-            r.Duplicate = true;
-            left.Remove(same.Id);
+            var exact = pool.GroupBy(t => (stored(t), t.Amount)).ToDictionary(g => g.Key, g => g.ToList());
+            var none = new List<DraftRow>();
+            foreach (var r in unmatched)
+            {
+                var same = exact.GetValueOrDefault((read(r), r.Amount))?.FirstOrDefault(t => left.Contains(t.Id) && SameOperation(t.RawLabel, r.Label));
+                if (same is null) { none.Add(r); continue; }
+                r.Duplicate = true;
+                left.Remove(same.Id);
+            }
+            unmatched = none;
         }
+        Match(t => (t.BookedDay, t.Date), r => (r.Booked, r.Date));
+        Match(t => t.BookedDay, r => r.Booked);
+        Match(t => t.Date, r => r.Date);
         if (unmatched.Count == 0 || left.Count == 0) return;
 
         // What each file says it covers: its period, or the days of its operations.
@@ -331,7 +348,7 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
             if (st.PeriodStart is { } a && st.PeriodEnd is { } b) return (a, b);
             spans ??= db.TransactionsForAccount(accountId.Value, DateOnly.MinValue, DateOnly.MaxValue)
                 .Where(t => t.StatementId is not null).GroupBy(t => t.StatementId!.Value)
-                .ToDictionary(g => g.Key, g => (g.Min(t => t.Date), g.Max(t => t.Date)));
+                .ToDictionary(g => g.Key, g => (g.Min(t => t.BookedDay), g.Max(t => t.BookedDay)));
             return spans.TryGetValue(id, out var span) ? span : null;
         }
         // Only operations of the same amount can be the same: looked up by amount, not searched among all of them.
@@ -339,10 +356,10 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
         foreach (var r in unmatched)
         {
             var near = byAmount[r.Amount]
-                .Where(t => left.Contains(t.Id) && t.Date != r.Date && Math.Abs(t.Date.DayNumber - r.Date.DayNumber) <= DateShift)
+                .Where(t => left.Contains(t.Id) && t.BookedDay != r.Booked && Math.Abs(t.BookedDay.DayNumber - r.Booked.DayNumber) <= DateShift)
                 .Where(t => SameOperation(t.RawLabel, r.Label))
-                .Where(t => (t.Date >= fileFrom && t.Date <= fileTo) || (Covers(t.StatementId) is { } c && r.Date >= c.From && r.Date <= c.To))
-                .OrderBy(t => Math.Abs(t.Date.DayNumber - r.Date.DayNumber)).ThenBy(t => t.Id)
+                .Where(t => (t.BookedDay >= fileFrom && t.BookedDay <= fileTo) || (Covers(t.StatementId) is { } c && r.Booked >= c.From && r.Booked <= c.To))
+                .OrderBy(t => Math.Abs(t.BookedDay.DayNumber - r.Booked.DayNumber)).ThenBy(t => t.Id)
                 .FirstOrDefault();
             if (near is null) continue;
             r.Duplicate = true;
@@ -456,7 +473,7 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
                 if (r.Duplicate) { skipped++; continue; }
                 var t = new Transaction
                 {
-                    AccountId = accountId, StatementId = statementId, Date = r.Date, Amount = r.Amount, Currency = currency,
+                    AccountId = accountId, StatementId = statementId, Date = r.Date, Booked = r.Booked == r.Date ? null : r.Booked, Amount = r.Amount, Currency = currency,
                     RawLabel = r.Label, MerchantKey = r.MerchantKey, Brand = r.Brand, BrandSource = r.BrandSource, BankCategory = r.BankCategory,
                     CategoryId = r.CategoryId, CategorySource = r.CategorySource,
                 };
@@ -480,6 +497,7 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
         // Classify and link again over everything: a transfer whose other half arrives in a later file is paired
         // with it, whatever the order the files were imported in.
         transactions.ReapplyRules();
+        transactions.RecogniseDeferredCards(accountId);
         _drafts.TryRemove(draft.Id, out _);
         var kept = draft.Rows.Where(r => !r.Duplicate).ToList();
         return new CommitResult(statementId, accountId, added, skipped,

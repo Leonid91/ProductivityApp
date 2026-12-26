@@ -1,6 +1,6 @@
 // End-to-end check of the installation steps, off-screen and with no Internet: a new data folder opens on them, France
 // is chosen, a French statement is imported, amounts are written and converted with the rates inside the app; the steps
-// are done once, and opened again from Settings.
+// are done once, and Settings has no region.
 //
 //   node tests/Finance.EndToEndTests/region.mjs <ProductivityApp.exe> <French statement.pdf> <output folder>
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
@@ -87,25 +87,13 @@ try {
   await sleep(1500)
   await shot('7-calendar.png')
 
-  // Settings: the steps again, with what is in use; Cancel changes nothing.
-  const openAgain = async () => { await p.clickText('Settings', { selector: 'nav button' }); await p.waitFor(`document.querySelector('[data-region-change]') !== null`); await p.click('[data-region-change]'); await step(p, 'Region') }
-  // Without what the downloads note by themselves meanwhile.
-  const own = async () => JSON.stringify(Object.entries(await settingsNow()).filter(([key]) => !/^(rates|holidays)\./.test(key)).sort())
-  await openAgain()
-  const inUse = await own()
-  check('opened again: the region in use is chosen', await p.eval(`document.querySelector('[data-region-choice="FR"]').getAttribute('aria-checked') === 'true'`))
-  await next('Money')
-  check('opened again: what is in use', await p.eval(`document.body.innerText.includes('CAD')`) && await picked('ratesSource') === 'ecb')
-  await p.clickText('Cancel')
-  await p.waitFor(`document.querySelector('[data-region]')?.dataset.region === 'FR'`)
-  check('Cancel changes nothing', await own() === inUse)
-  await openAgain()
-  await p.click('[data-region-choice="CA"]')
-  await next('Money')
-  await next('Display')
-  await p.click('[data-setup-finish]')
-  await p.waitFor(`document.querySelector('[data-region]')?.dataset.region === 'CA'`)
-  check('another region chosen: its settings, the bank and its operations kept', (await settingsNow()).amountFormat === '1,234.50' && (await p.engine('banks.list')).length === 1 && (await p.engine('accounts.list')).length === 1)
+  // Settings: no region there; what the steps chose is changed setting by setting.
+  await p.clickText('Settings', { selector: 'nav button' })
+  await p.waitFor(`document.querySelector('[data-amount-format]') !== null`)
+  check('Settings has no region', await p.eval(`![...document.querySelectorAll('p')].some((e) => e.textContent.trim() === 'Region') && document.querySelector('[data-region-choice], [data-region-change]') === null`))
+  await p.engine('settings.set', { key: 'amountFormat', value: '1,234.50' })
+  const after = await settingsNow()
+  check('one setting changed leaves the others as the steps chose them', after.amountFormat === '1,234.50' && after.dateFormat === 'DD/MM/YYYY' && after.region === 'FR')
   await shot('8-settings.png')
   await p.close()
   await sleep(1500)

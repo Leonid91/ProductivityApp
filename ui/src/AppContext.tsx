@@ -23,8 +23,6 @@ interface AppState {
   region: RegionPreset
   /** The installation steps are shown: at the first start until they are done, or opened from Settings. */
   setup: boolean
-  openSetup: () => void
-  closeSetup: () => void
   finishSetup: (choice: SetupChoice) => Promise<void>
   categories: Category[]
   setCategories: (list: Category[]) => void
@@ -82,10 +80,7 @@ export function AppProvider({ info, children, onTheme }: { info: InitInfo; child
   })
   const takeSettings = useCallback((next: Settings) => { setAmountFormat(next.amountFormat); setSettings(next) }, [])
   const region = info.regions.find((r) => r.id === settings.region) ?? info.regions[0]
-  const [setupOpened, setSetupOpened] = useState(false)
-  const setup = info.installing || setupOpened || settings.setupDue === 'true'
-  const openSetup = useCallback(() => setSetupOpened(true), [])
-  const closeSetup = useCallback(() => setSetupOpened(false), [])
+  const setup = info.installing || settings.setupDue === 'true'
   const [accounts, setAccounts] = useState<Account[]>([])
   const [banks, setBanks] = useState<Bank[]>([])
   const [categories, setCategories] = useState<Category[]>(info.categories)
@@ -153,7 +148,6 @@ export function AppProvider({ info, children, onTheme }: { info: InitInfo; child
   const finishSetup = useCallback(async (choice: SetupChoice) => {
     try {
       takeSettings(await api.finishSetup(choice))
-      setSetupOpened(false)
       dataChanged()
     } catch (e) {
       fail(e)
@@ -210,8 +204,6 @@ export function AppProvider({ info, children, onTheme }: { info: InitInfo; child
     setSetting,
     region,
     setup,
-    openSetup,
-    closeSetup,
     finishSetup,
     categories,
     setCategories,
@@ -238,7 +230,7 @@ export function AppProvider({ info, children, onTheme }: { info: InitInfo; child
     view,
     takeView,
     askScope,
-  }), [info, settings, setSetting, region, setup, openSetup, closeSetup, finishSetup, categories, tree, category, tagData, tag, setTagData, accounts, refreshAccounts, banks, refreshBanks, dataFolder,
+  }), [info, settings, setSetting, region, setup, finishSetup, categories, tree, category, tagData, tag, setTagData, accounts, refreshAccounts, banks, refreshBanks, dataFolder,
     logFile, dataVersion, dataChanged, notify, fail, page, go, view, takeView, askScope])
 
   return (

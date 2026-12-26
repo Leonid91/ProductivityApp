@@ -1,6 +1,7 @@
 using System.Globalization;
 using ProductivityApp.Finance.IntegrationTests.Infrastructure;
 using ProductivityApp.Finance.Model;
+using ProductivityApp.Finance.Parsing;
 using ProductivityApp.Finance.Services;
 using static ProductivityApp.Finance.IntegrationTests.Infrastructure.CicOctober;
 
@@ -52,7 +53,7 @@ public sealed class SummaryServiceCicTests(ReadOnce read) : IClassFixture<ReadOn
     {
         var report = await ReportedAsync("CAD");
 
-        var spent = Current.Lines.Where(l => l.Amount < 0 && l.Label != "VIR LIVRET A").Sum(l => -InCad(l.Amount, l.Date));
+        var spent = Current.Lines.Where(l => l.Amount < 0 && l.Label != "VIR LIVRET A").Sum(l => -InCad(l.Amount, PurchaseDates.Of(l.Full, l.Date) ?? l.Date));
         Assert.Equal(spent, CicPart(report).Summary.Expenses);
         Assert.Equal(spent, report.Global.Expenses);
     }

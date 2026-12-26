@@ -207,13 +207,13 @@ public class ClassifierTests
     }
 
     [Theory]
-    [InlineData("CARTE 06/12/24 HETM049 4 CB*5940", -226.19)]
-    [InlineData("AVOIR 02/12/24 HETM016 4 CB*5940", 62.00)]
+    [InlineData("CARTE 06/12/24 XMPL049 4 CB*5940", -226.19)]
+    [InlineData("AVOIR 02/12/24 XMPL016 4 CB*5940", 62.00)]
     public void Classify_ShopNamedOnlyByItsCode_IsNamedByTheCodesLetters(string label, double amount)
     {
         var result = France.Classify(label, (decimal)amount);
 
-        Assert.Equal("Hetm", result.Brand);
+        Assert.Equal("Xmpl", result.Brand);
     }
 
     [Theory]

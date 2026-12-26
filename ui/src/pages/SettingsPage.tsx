@@ -346,7 +346,7 @@ function RatesSourcesTable({ rates, adding, onAdded, confirm }: {
 }
 
 function General({ confirm, onEditRates }: { confirm: (c: Confirm) => void; onEditRates: () => void }) {
-  const { settings, setSetting, info, dataFolder, setDataFolder, logFile, setLogFile, dataChanged, notify, fail, go, region, openSetup } = useApp()
+  const { settings, setSetting, info, dataFolder, setDataFolder, logFile, setLogFile, dataChanged, notify, fail, go } = useApp()
   const [browsing, setBrowsing] = useState<'reports' | 'database' | 'log' | null>(null)
 
   const moveDatabase = async (folder: string) => {
@@ -371,10 +371,6 @@ function General({ confirm, onEditRates }: { confirm: (c: Confirm) => void; onEd
   return (
     <>
       <SectionCard title="Display">
-        <Row label="Region">
-          {settings.region && <Typography variant="body2" color="text.secondary" data-region={settings.region}>{region.name}</Typography>}
-          <Button size="small" data-region-change onClick={openSetup}>{settings.region ? 'Change' : 'Choose'}</Button>
-        </Row>
         <RatesSourceRow onEdit={onEditRates} />
         <Row label="Date format">
           <TextField select size="small" value={settings.dateFormat} onChange={(e) => void setSetting('dateFormat', e.target.value)} sx={{ width: 220 }}>
@@ -491,7 +487,7 @@ function AccountsTable({ accounts, system, confirm, onEdit }: { accounts: Accoun
         <TableHead>
           <TableRow>
             <TableCell padding="none" />
-            <TableCell>Account Name</TableCell>
+            <TableCell sx={{ width: '100%' }}>Account Name</TableCell>
             <TableCell>Account Type</TableCell>
             <TableCell>Currency</TableCell>
             <TableCell sx={{ width: ROW_ACTIONS_WIDTH, px: 0 }} />
@@ -514,7 +510,7 @@ function AccountsTable({ accounts, system, confirm, onEdit }: { accounts: Accoun
                 />
               </TableCell>
               <TableCell>
-                <TextField select size="small" value={a.kind} onChange={(e) => void update(a, { kind: e.target.value as AccountKind }, 'Account type changed')} sx={{ width: 220 }}>
+                <TextField select size="small" value={a.kind} onChange={(e) => void update(a, { kind: e.target.value as AccountKind }, 'Account type changed')} sx={{ width: system === 'france' ? 340 : 220 }}>
                   {accountKinds(system).map((k) => <MenuItem key={k.value} value={k.value}>{k.label}</MenuItem>)}
                 </TextField>
               </TableCell>

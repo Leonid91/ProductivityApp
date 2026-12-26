@@ -13,7 +13,7 @@ namespace ProductivityApp.Finance.Storage;
 /// </summary>
 public sealed class Database : IDisposable
 {
-    private const int SchemaVersion = 19;
+    private const int SchemaVersion = 20;
     private readonly SqliteConnection _cn;
     private readonly Lock _gate = new();
 
@@ -280,6 +280,13 @@ public sealed class Database : IDisposable
             foreach (var b in Query("SELECT id, country, system FROM banks", r => (Id: r.GetInt64(0), Country: r.GetString(1), System: (BankingSystem)r.GetInt32(2))))
                 Exec("UPDATE banks SET date_format = $f WHERE id = $id", ("$f", (int)Parsing.BankDates.Default(b.Country, b.System)), ("$id", b.Id));
             Exec("PRAGMA user_version = 19;");
+        }
+        if (version < 20)
+        {
+            // The day the bank booked an operation dated otherwise (a card purchase: see Parsing.PurchaseDates).
+            if (!Query("PRAGMA table_info(transactions)", r => r.GetString(1)).Contains("booked"))
+                Exec("ALTER TABLE transactions ADD COLUMN booked TEXT;");
+            Exec("PRAGMA user_version = 20;");
         }
         if (created) SetSetting(Services.RegionSetup.DueSetting, "true");
     }
@@ -702,7 +709,7 @@ public sealed class Database : IDisposable
 
     // ---------------------------------------------------------------- transactions
 
-    private const string TxColumns = "id, account_id, statement_id, date, amount, currency, raw_label, merchant_key, brand, brand_source, category_id, category_source, note, bank_category, linked_id, earned";
+    private const string TxColumns = "id, account_id, statement_id, date, amount, currency, raw_label, merchant_key, brand, brand_source, category_id, category_source, note, bank_category, linked_id, earned, booked";
 
     private Transaction ReadTx(SqliteDataReader r) => new()
     {
@@ -711,12 +718,13 @@ public sealed class Database : IDisposable
         Brand = Shared(r.GetString(8)), BrandSource = (ValueSource)r.GetInt32(9), CategoryId = Shared(r.GetString(10)), CategorySource = (ValueSource)r.GetInt32(11),
         Note = Shared(r.GetString(12)), BankCategory = Shared(r.GetString(13)),
         LinkedId = r.IsDBNull(14) ? null : r.GetInt64(14), Earned = M(r.GetValue(15)),
+        Booked = r.IsDBNull(16) ? null : D(r.GetString(16)),
     };
 
     public long AddTransaction(Transaction t) => (long)Scalar($"""
-        INSERT INTO transactions(account_id, statement_id, date, amount, currency, raw_label, merchant_key, brand, brand_source, category_id, category_source, note, bank_category, earned)
-        VALUES($a, $s, $d, $m, $c, $r, $k, $b, $bs, $cat, $cs, $n, $bc, $e) RETURNING id
-        """, ("$bc", t.BankCategory), ("$e", M(t.Earned)),
+        INSERT INTO transactions(account_id, statement_id, date, amount, currency, raw_label, merchant_key, brand, brand_source, category_id, category_source, note, bank_category, earned, booked)
+        VALUES($a, $s, $d, $m, $c, $r, $k, $b, $bs, $cat, $cs, $n, $bc, $e, $bo) RETURNING id
+        """, ("$bo", t.Booked is { } booked ? D(booked) : null), ("$bc", t.BankCategory), ("$e", M(t.Earned)),
         ("$a", t.AccountId), ("$s", t.StatementId), ("$d", D(t.Date)), ("$m", AmountParser.ToStorage(t.Amount)), ("$c", t.Currency),
         ("$r", t.RawLabel), ("$k", t.MerchantKey), ("$b", t.Brand), ("$bs", (int)t.BrandSource), ("$cat", t.CategoryId),
         ("$cs", (int)t.CategorySource), ("$n", t.Note))!;
@@ -726,21 +734,32 @@ public sealed class Database : IDisposable
         var moved = false;
         Patch(() => Exec("""
             UPDATE transactions SET account_id = $a, date = $d, amount = $m, currency = $c, raw_label = $r, merchant_key = $k, brand = $b, brand_source = $bs,
-                category_id = $cat, category_source = $cs, note = $n, earned = $e WHERE id = $id
+                category_id = $cat, category_source = $cs, note = $n, earned = $e, booked = $bo WHERE id = $id
             """,
             ("$a", t.AccountId), ("$d", D(t.Date)), ("$m", AmountParser.ToStorage(t.Amount)), ("$c", t.Currency), ("$r", t.RawLabel),
             ("$k", t.MerchantKey), ("$b", t.Brand), ("$bs", (int)t.BrandSource), ("$cat", t.CategoryId), ("$cs", (int)t.CategorySource),
-            ("$n", t.Note), ("$e", M(t.Earned)), ("$id", t.Id)),
+            ("$n", t.Note), ("$e", M(t.Earned)), ("$bo", t.Booked is { } booked ? D(booked) : null), ("$id", t.Id)),
             index =>
             {
                 if (!index.TryGetValue(t.Id, out var kept) || ReferenceEquals(kept, t)) return;
                 moved = kept.Date != t.Date;
                 (kept.AccountId, kept.Date, kept.Amount, kept.Currency, kept.RawLabel, kept.MerchantKey) = (t.AccountId, t.Date, t.Amount, t.Currency, t.RawLabel, t.MerchantKey);
-                (kept.Brand, kept.BrandSource, kept.CategoryId, kept.CategorySource, kept.Note, kept.Earned) = (t.Brand, t.BrandSource, t.CategoryId, t.CategorySource, t.Note, t.Earned);
+                (kept.Brand, kept.BrandSource, kept.CategoryId, kept.CategorySource, kept.Note, kept.Earned, kept.Booked) = (t.Brand, t.BrandSource, t.CategoryId, t.CategorySource, t.Note, t.Earned, t.Booked);
             });
         // A new date changes the order: read again. (Operations kept in memory never get a new date in place:
         // a date is only edited on a copy read with GetTransaction.)
         if (moved) lock (_gate) { _all = null; _index = null; }
+    }
+
+    /// <summary>Dates operations otherwise than the bank booked them, in a single write.</summary>
+    public void SetDates(IReadOnlyCollection<(long Id, DateOnly Date, DateOnly Booked)> dates)
+    {
+        if (dates.Count == 0) return;
+        Exec("""
+            UPDATE transactions SET date = d.date, booked = d.booked
+            FROM (SELECT value ->> 0 AS id, value ->> 1 AS date, value ->> 2 AS booked FROM json_each($d)) AS d WHERE transactions.id = d.id
+            """, ("$d", JsonSerializer.Serialize(dates.Select(x => new object[] { x.Id, D(x.Date), D(x.Booked) }))));
+        lock (_gate) { _all = null; _index = null; }
     }
 
     /// <summary>Gives many operations one category in a single write.</summary>
