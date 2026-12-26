@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  Alert, Box, Button, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, InputBase, MenuItem, Table, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography,
+  Alert, Box, Button, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, InputBase, MenuItem, Table, TableBody, TableCell, TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography,
 } from '@mui/material'
 import CheckCircle from '@mui/icons-material/CheckCircleRounded'
 import ErrorOutline from '@mui/icons-material/ErrorOutlineRounded'
@@ -18,7 +18,7 @@ import { ROW_EDIT_WIDTH, RowActions } from './RowActions'
 
 /** A line of the statement being imported, changed from its pencil: its brand, its category, and whether it is imported. */
 function DraftRowDialog({ row, onClose, onSave }: {
-  row: { label: string; brand: string; categoryId: string; include: boolean; duplicate: boolean } | null
+  row: { label: string; brand: string; categoryId: string; include: boolean } | null
   onClose: () => void
   onSave: (change: { brand: string; categoryId: string; include: boolean }) => void
 }) {
@@ -36,8 +36,8 @@ function DraftRowDialog({ row, onClose, onSave }: {
           <Typography variant="body2" color="text.secondary" sx={{ minWidth: 70 }}>Category</Typography>
           <CategoryPill id={categoryId} onChange={setCategoryId} />
         </Box>
-        <FormControlLabel label={row?.duplicate ? 'Already imported' : 'Import this line'} disabled={row?.duplicate}
-          control={<Checkbox checked={include && !row?.duplicate} onChange={(e) => setInclude(e.target.checked)} />} />
+        <FormControlLabel label="Import this line"
+          control={<Checkbox checked={include} onChange={(e) => setInclude(e.target.checked)} />} />
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5 }}>
         <Button onClick={onClose}>Cancel</Button>
@@ -47,8 +47,14 @@ function DraftRowDialog({ row, onClose, onSave }: {
   )
 }
 
+type Row = Draft['rows'][number]
+
+/** Whether a line is imported: what the person decided, else every line but the duplicates. */
+const isIncluded = (r: Row, e: DraftEdit | undefined) => e?.include ?? !r.duplicate
+
 type LineActions = {
   edit: (index: number, change: Partial<DraftEdit>) => void
+  include: (rows: Row[], keep: boolean) => void
   changeCategory: (index: number, id: string, brand: string) => Promise<void>
   open: (index: number) => void
 }
@@ -56,18 +62,13 @@ type LineActions = {
 /** Lines drawn above and below the ones in view, so a quick scroll shows no gap. */
 const LINES_AROUND = 12
 
+type LinesProps = { rows: Row[]; edits: Map<number, DraftEdit>; currency: string; dateFormat: string; actions: LineActions }
+
 /**
- * The lines of the statement being imported. A file can hold tens of thousands: only the lines in view (and a few
- * around) are drawn, the others are kept as the height they take, and the lines are drawn again only when they change
- * (not when the account's name, bank or currency is typed above them).
+ * The lines of a table that are in view: a file can hold tens of thousands. Only these (and a few around) are drawn,
+ * the others are kept as the height they take.
  */
-const DraftLines = memo(function DraftLines({ rows, edits, currency, dateFormat, actions }: {
-  rows: Draft['rows']
-  edits: Map<number, DraftEdit>
-  currency: string
-  dateFormat: string
-  actions: LineActions
-}) {
+function useLinesInView(rows: Row[]) {
   const box = useRef<HTMLDivElement>(null)
   const [lineHeight, setLineHeight] = useState(41)
   const [view, setView] = useState({ top: 0, height: 420 })
@@ -90,6 +91,81 @@ const DraftLines = memo(function DraftLines({ rows, edits, currency, dateFormat,
   }, [rows, lineHeight])
   const first = Math.max(0, Math.floor(view.top / lineHeight) - LINES_AROUND)
   const last = Math.min(rows.length, Math.ceil((view.top + view.height) / lineHeight) + LINES_AROUND)
+  const space = (lines: number) => (lines > 0 ? <tr aria-hidden style={{ height: lines * lineHeight }} /> : null)
+  return { box, onScroll, shown: rows.slice(first, last), above: space(first), below: space(rows.length - last) }
+}
+
+const DECISIONS = { '& .MuiToggleButton-root': { py: 0.25, px: 1.25, fontSize: 12.5, whiteSpace: 'nowrap' } }
+
+/**
+ * The lines the account already has, or may have, beside the operation they are the same as: the person decides which
+ * are duplicates and which are operations of their own. The lines the app is not sure of come first.
+ */
+const DuplicateLines = memo(function DuplicateLines({ rows: all, edits, currency, dateFormat, actions }: LinesProps) {
+  const rows = useMemo(() => all.filter((r) => r.same).sort((a, b) => Number(a.duplicate) - Number(b.duplicate) || a.index - b.index), [all])
+  const { box, onScroll, shown, above, below } = useLinesInView(rows)
+  if (rows.length === 0) return null
+  const kept = rows.filter((r) => isIncluded(r, edits.get(r.index))).length
+  const decision = (value: boolean | null, of: Row[]) => (
+    <ToggleButtonGroup exclusive size="small" value={value} onChange={(_, v: boolean | null) => { if (v !== null) actions.include(of, v) }} sx={DECISIONS}>
+      <ToggleButton value={false}>Duplicate</ToggleButton>
+      <ToggleButton value={true}>Keep both</ToggleButton>
+    </ToggleButtonGroup>
+  )
+  return (
+    <Box data-duplicates sx={{ mb: 2 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1, flexWrap: 'wrap' }}>
+        <Typography variant="subtitle1" sx={{ fontWeight: 650 }}>Possible duplicates</Typography>
+        <Typography variant="body2" color="text.secondary" className="tnum">{plural(rows.length, 'operation')}</Typography>
+        <Box sx={{ flex: 1 }} />
+        {rows.length > 1 && <Box data-all-duplicates sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Typography variant="body2" color="text.secondary">All</Typography>
+          {decision(kept === 0 ? false : kept === rows.length ? true : null, rows)}
+        </Box>}
+      </Box>
+      <Box ref={box} onScroll={onScroll} sx={{ maxHeight: 340, overflow: 'auto', border: 1, borderColor: 'divider', borderRadius: '16px' }}>
+        <Table size="small" stickyHeader sx={{ '& th': { bgcolor: 'background.paper', whiteSpace: 'nowrap' } }}>
+          <TableHead>
+            <TableRow>
+              <TableCell>Date</TableCell>
+              <TableCell>In this file</TableCell>
+              <TableCell>Already in the app</TableCell>
+              <TableCell>From</TableCell>
+              <TableCell align="right">Amount</TableCell>
+              <TableCell align="right" />
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {above}
+            {shown.map((r) => (
+              <TableRow key={r.index} data-line data-duplicate={r.index} sx={{ '& > td': { whiteSpace: 'nowrap' } }}>
+                <TableCell className="tnum" sx={{ color: 'text.secondary' }}>{formatDate(r.date, dateFormat)}</TableCell>
+                <TableCell sx={{ maxWidth: 230 }}><Typography variant="body2" noWrap title={r.label} className="selectable">{r.label}</Typography></TableCell>
+                <TableCell sx={{ maxWidth: 270 }}>
+                  <Typography variant="body2" noWrap title={r.same!.label} className="selectable">
+                    <Box component="span" className="tnum" sx={{ color: r.same!.date === r.date ? 'text.secondary' : 'warning.main', mr: 1 }}>{formatDate(r.same!.date, dateFormat)}</Box>
+                    {r.same!.label}
+                  </Typography>
+                </TableCell>
+                <TableCell sx={{ maxWidth: 180 }}><Typography variant="body2" color="text.secondary" noWrap title={r.same!.fileName ?? undefined}>{r.same!.fileName ?? 'Entered by hand'}</Typography></TableCell>
+                <TableCell align="right"><Money value={r.amount} currency={currency} sign /></TableCell>
+                <TableCell align="right">{decision(isIncluded(r, edits.get(r.index)), [r])}</TableCell>
+              </TableRow>
+            ))}
+            {below}
+          </TableBody>
+        </Table>
+      </Box>
+    </Box>
+  )
+})
+
+/**
+ * The lines of the statement being imported, drawn again only when they change (not when the account's name, bank or
+ * currency is typed above them).
+ */
+const DraftLines = memo(function DraftLines({ rows, edits, currency, dateFormat, actions }: LinesProps) {
+  const { box, onScroll, shown, above, below } = useLinesInView(rows)
   return (
     <Box ref={box} onScroll={onScroll} data-draft-lines sx={{ maxHeight: 420, overflow: 'auto', border: 1, borderColor: 'divider', borderRadius: '16px' }}>
       <Table size="small" stickyHeader sx={{ '& th': { bgcolor: 'background.paper' } }}>
@@ -106,11 +182,11 @@ const DraftLines = memo(function DraftLines({ rows, edits, currency, dateFormat,
           </TableRow>
         </TableHead>
         <TableBody>
-          {first > 0 && <tr aria-hidden style={{ height: first * lineHeight }} />}
-          {rows.slice(first, last).map((r) => (
+          {above}
+          {shown.map((r) => (
             <DraftLine key={r.index} row={r} edit={edits.get(r.index)} currency={currency} dateFormat={dateFormat} actions={actions} />
           ))}
-          {last < rows.length && <tr aria-hidden style={{ height: (rows.length - last) * lineHeight }} />}
+          {below}
         </TableBody>
       </Table>
     </Box>
@@ -126,14 +202,14 @@ const DraftLine = memo(function DraftLine({ row: r, edit: e, currency, dateForma
   actions: LineActions
 }) {
   const categoryTagsOf = useCategoryTags()
-  const include = !r.duplicate && (e?.include ?? true)
+  const include = isIncluded(r, e)
   const brand = e?.brand ?? r.brand
   const categoryId = e?.categoryId ?? r.categoryId
   return (
     <TableRow data-line sx={{ opacity: include ? 1 : 0.45, '& > td': { whiteSpace: 'nowrap' } }}>
       <TableCell padding="checkbox">
         <Tooltip title={r.duplicate ? 'Already imported' : ''}>
-          <span><Checkbox size="small" checked={include} disabled={r.duplicate} onChange={(ev) => actions.edit(r.index, { include: ev.target.checked })} /></span>
+          <Checkbox size="small" checked={include} onChange={(ev) => actions.include([r], ev.target.checked)} />
         </Tooltip>
       </TableCell>
       <TableCell className="tnum" sx={{ color: 'text.secondary' }}>{formatDate(r.date, dateFormat)}</TableCell>
@@ -226,7 +302,7 @@ function BalanceCheck({ draft, currency }: { draft: Draft; currency: string }) {
 /** A statement read from a PDF, waiting for the person to check it and save it. */
 export function DraftCard({ draft: initial, onDone }: { draft: Draft; onDone: (saved: boolean) => void }) {
   useAmountsHidden()
-  const { accounts, banks, settings, notify, fail, dataChanged, refreshAccounts, refreshBanks, askScope, category } = useApp()
+  const { accounts, banks, settings, notify, fail, dataChanged, refreshAccounts, refreshBanks, askScope, category, dataVersion } = useApp()
   const [draft, setDraft] = useState(initial)
   // Nothing is chosen for the person: the file waits until they say which account it belongs to.
   const [accountId, setAccountId] = useState<number | 'new' | ''>('')
@@ -254,6 +330,8 @@ export function DraftCard({ draft: initial, onDone }: { draft: Draft; onDone: (s
       // Read with the bank's banking system and date format (or the format chosen here), checked against that account only.
       const now = await api.imports.choose(draft.id, account === 'new' ? null : account, account === 'new' && newKind !== '' ? newKind : null, typeof bank === 'number' ? bank : null, dateFormat)
       setDraft(now)
+      // What was decided about the duplicates of one account says nothing about another's.
+      if (account !== accountId) setEdits((prev) => new Map([...prev].map(([i, e]) => [i, draft.rows.some((r) => r.index === i && r.same) ? { ...e, include: null } : e])))
       // The statement itself shows a deferred debit card, as it shows its bank.
       if (account === 'new' && newKind === '' && now.deferredCard) setKind('deferredBank')
     } catch (e) {
@@ -275,10 +353,30 @@ export function DraftCard({ draft: initial, onDone }: { draft: Draft; onDone: (s
 
   const edit = useCallback((index: number, change: Partial<DraftEdit>) => setEdits((prev) => {
     const next = new Map(prev)
-    const current = next.get(index) ?? { index, brand: null, categoryId: null, include: true }
+    const current = next.get(index) ?? { index, brand: null, categoryId: null, include: null }
     next.set(index, { ...current, ...change })
     return next
   }), [])
+
+  const include = useCallback((rows: Row[], keep: boolean) => setEdits((prev) => {
+    const next = new Map(prev)
+    for (const r of rows) {
+      const current = next.get(r.index) ?? { index: r.index, brand: null, categoryId: null, include: null }
+      next.set(r.index, { ...current, include: keep === !r.duplicate ? null : keep })
+    }
+    return next
+  }), [])
+
+  // Another file imported into the same account (or one deleted) changes which lines are already there.
+  const seen = useRef(dataVersion)
+  useEffect(() => {
+    if (seen.current === dataVersion) return
+    seen.current = dataVersion
+    if (typeof accountId !== 'number' || draft.alreadyImported) return
+    let live = true
+    api.imports.choose(draft.id, accountId, null, null, null).then((now) => { if (live) setDraft(now) }, (e) => { if (live) fail(e) })
+    return () => { live = false }
+  }, [dataVersion, accountId, draft.id, draft.alreadyImported, fail])
 
   /** A new category for one line: for it only, or for every line of the same brand (and learned for later imports). */
   const changeCategory = useCallback(async (index: number, id: string, brandNow: string) => {
@@ -291,7 +389,7 @@ export function DraftCard({ draft: initial, onDone }: { draft: Draft; onDone: (s
       const next = new Map(prev)
       const targets = all ? draft.rows.filter((r) => (prev.get(r.index)?.brand ?? r.brand).toLowerCase() === brand.toLowerCase()) : [row]
       for (const r of targets) {
-        const current = next.get(r.index) ?? { index: r.index, brand: null, categoryId: null, include: true }
+        const current = next.get(r.index) ?? { index: r.index, brand: null, categoryId: null, include: null }
         next.set(r.index, { ...current, categoryId: id, allOfBrand: all })
       }
       return next
@@ -299,10 +397,10 @@ export function DraftCard({ draft: initial, onDone }: { draft: Draft; onDone: (s
   }, [draft.rows, askScope, category])
 
   // What the lines call: the same functions while the file's lines stay the same, so typing above them draws no line.
-  const lineActions = useMemo<LineActions>(() => ({ edit, changeCategory, open: setEditingRow }), [edit, changeCategory])
+  const lineActions = useMemo<LineActions>(() => ({ edit, include, changeCategory, open: setEditingRow }), [edit, include, changeCategory])
 
-  const included = useMemo(() => draft.rows.filter((r) => !r.duplicate && (edits.get(r.index)?.include ?? true)), [draft.rows, edits])
-  const duplicates = useMemo(() => draft.rows.filter((r) => r.duplicate).length, [draft.rows])
+  const included = useMemo(() => draft.rows.filter((r) => isIncluded(r, edits.get(r.index))), [draft.rows, edits])
+  const duplicates = useMemo(() => draft.rows.filter((r) => r.same && !isIncluded(r, edits.get(r.index))).length, [draft.rows, edits])
 
   const commit = async () => {
     setBusy(true)
@@ -440,17 +538,19 @@ export function DraftCard({ draft: initial, onDone }: { draft: Draft; onDone: (s
           </Box>
           {draft.dateFormatMismatch && <Alert severity="warning" sx={{ mb: 2 }} data-date-format-mismatch>{draft.dateFormatMismatch}</Alert>}
 
+          {read && accountId !== 'new' && <DuplicateLines rows={draft.rows} edits={edits} currency={currency} dateFormat={settings.dateFormat} actions={lineActions} />}
           {read && <DraftLines rows={draft.rows} edits={edits} currency={currency} dateFormat={settings.dateFormat} actions={lineActions} />}
           {(() => {
             const r = editingRow === null ? undefined : draft.rows.find((x) => x.index === editingRow)
             const e = r && edits.get(r.index)
             return (
               <DraftRowDialog
-                row={r ? { label: r.label, brand: e?.brand ?? r.brand, categoryId: e?.categoryId ?? r.categoryId, include: e?.include ?? true, duplicate: r.duplicate } : null}
+                row={r ? { label: r.label, brand: e?.brand ?? r.brand, categoryId: e?.categoryId ?? r.categoryId, include: isIncluded(r, e) } : null}
                 onClose={() => setEditingRow(null)}
                 onSave={(change) => {
                   if (!r) return
-                  edit(r.index, { brand: change.brand, include: change.include })
+                  edit(r.index, { brand: change.brand })
+                  include([r], change.include)
                   if (change.categoryId !== (e?.categoryId ?? r.categoryId)) void changeCategory(r.index, change.categoryId, change.brand)
                 }}
               />

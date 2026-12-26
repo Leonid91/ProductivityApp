@@ -24,11 +24,24 @@ public sealed class DraftRow
     public ValueSource BrandSource { get; set; }
     public string CategoryId { get; set; } = "";
     public ValueSource CategorySource { get; set; }
-    /// <summary>Already in the data from an earlier, overlapping statement.</summary>
+    /// <summary>
+    /// Already in the data from an earlier, overlapping statement: left out unless the person says it is an operation of
+    /// its own (<see cref="DraftEdit.Include"/>).
+    /// </summary>
     public bool Duplicate { get; set; }
+    /// <summary>
+    /// The operation of the account this row is the same as (<see cref="Duplicate"/>), or may be: the same amount at the
+    /// same time, without enough to be sure. Null when the account has nothing like it.
+    /// </summary>
+    public SameEntry? Same { get; set; }
     public int Page { get; set; }
     public double Top { get; set; }
 }
+
+/// <summary>An operation already in the account, shown beside the row of a file that is (or may be) the same one.</summary>
+/// <param name="Label">The label its file printed; the brand of one entered by hand.</param>
+/// <param name="FileName">The file it came from; null when it was entered by hand.</param>
+public sealed record SameEntry(long Id, DateOnly Date, string Label, string? FileName);
 
 public sealed class ImportDraft
 {
@@ -67,9 +80,10 @@ public sealed class ImportDraft
 
 /// <summary>
 /// Edits the person made to a draft row before saving it. <see cref="AllOfBrand"/> false: the new category is for this
-/// line only and is not learned for the brand.
+/// line only and is not learned for the brand. <see cref="Include"/>: whether the row is imported, as the person
+/// decided; null when they decided nothing (every row is, but the duplicates).
 /// </summary>
-public sealed record DraftEdit(int Index, string? Brand, string? CategoryId, bool Include, bool? AllOfBrand = null);
+public sealed record DraftEdit(int Index, string? Brand, string? CategoryId, bool? Include = null, bool? AllOfBrand = null);
 
 
 /// <param name="BankId">Bank of a new account; or <paramref name="NewBankName"/> to add the bank to the list.</param>
@@ -309,15 +323,25 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
     /// statement stay two. An operation entered by hand is the person's: never taken for a line of a file (it has no
     /// bank wording); the person is warned when entering it if the same one is already there (see
     /// <see cref="TransactionService.SameOnDay"/>).
+    /// What is left on both sides and looks alike is no duplicate, but it is shown to the person, who knows: see
+    /// <see cref="MarkPossible"/>.
     /// </remarks>
     private void MarkDuplicates(ImportDraft draft, long? accountId)
     {
-        foreach (var r in draft.Rows) r.Duplicate = false;
+        foreach (var r in draft.Rows) (r.Duplicate, r.Same) = (false, null);
         if (accountId is null || draft.Rows.Count == 0) return;
         var from = draft.Rows.Min(r => r.Booked);
         var to = draft.Rows.Max(r => r.Booked);
         var pool = db.TransactionsForAccount(accountId.Value, from.AddDays(-DateShift - PurchaseDates.MaxDays), to.AddDays(DateShift)).ToList();
         var left = new HashSet<long>(pool.Select(t => t.Id));
+        var statements = db.Statements().Where(st => st.AccountId == accountId.Value).ToDictionary(st => st.Id);
+        void Mark(DraftRow r, Transaction same, bool sure)
+        {
+            r.Duplicate = sure;
+            r.Same = new SameEntry(same.Id, same.Date, same.RawLabel.Length > 0 ? same.RawLabel : same.Brand,
+                same.StatementId is { } from ? statements.GetValueOrDefault(from)?.FileName : null);
+            left.Remove(same.Id);
+        }
         var unmatched = draft.Rows;
         void Match<TDay>(Func<Transaction, TDay> stored, Func<DraftRow, TDay> read) where TDay : notnull
         {
@@ -327,8 +351,7 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
             {
                 var same = exact.GetValueOrDefault((read(r), r.Amount))?.FirstOrDefault(t => left.Contains(t.Id) && SameOperation(t.RawLabel, r.Label));
                 if (same is null) { none.Add(r); continue; }
-                r.Duplicate = true;
-                left.Remove(same.Id);
+                Mark(r, same, sure: true);
             }
             unmatched = none;
         }
@@ -340,7 +363,6 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
         // What each file says it covers: its period, or the days of its operations.
         var fileFrom = draft.Parse.PeriodStart ?? from;
         var fileTo = draft.Parse.PeriodEnd ?? to;
-        var statements = db.Statements().Where(st => st.AccountId == accountId.Value).ToDictionary(st => st.Id);
         Dictionary<long, (DateOnly From, DateOnly To)>? spans = null;
         (DateOnly From, DateOnly To)? Covers(long? statementId)
         {
@@ -353,6 +375,7 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
         }
         // Only operations of the same amount can be the same: looked up by amount, not searched among all of them.
         var byAmount = pool.ToLookup(t => t.Amount);
+        var apart = new List<DraftRow>();
         foreach (var r in unmatched)
         {
             var near = byAmount[r.Amount]
@@ -361,9 +384,29 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
                 .Where(t => (t.BookedDay >= fileFrom && t.BookedDay <= fileTo) || (Covers(t.StatementId) is { } c && r.Booked >= c.From && r.Booked <= c.To))
                 .OrderBy(t => Math.Abs(t.BookedDay.DayNumber - r.Booked.DayNumber)).ThenBy(t => t.Id)
                 .FirstOrDefault();
-            if (near is null) continue;
-            r.Duplicate = true;
-            left.Remove(near.Id);
+            if (near is null) apart.Add(r);
+            else Mark(r, near, sure: true);
+        }
+        MarkPossible(apart, byAmount, left, Mark);
+    }
+
+    /// <summary>
+    /// Rows that may be an operation of the account under another form, for the person to decide: the same amount on the
+    /// same day with another wording, or up to <see cref="DateShift"/> days apart for the same shop (two statements that
+    /// meet) or for an operation entered by hand. One for one, the nearest day first.
+    /// </summary>
+    private static void MarkPossible(List<DraftRow> rows, ILookup<decimal, Transaction> byAmount, HashSet<long> left, Action<DraftRow, Transaction, bool> mark)
+    {
+        foreach (var r in rows)
+        {
+            int Days(Transaction t) => Math.Min(Math.Abs(t.BookedDay.DayNumber - r.Booked.DayNumber), Math.Abs(t.Date.DayNumber - r.Date.DayNumber));
+            var like = byAmount[r.Amount]
+                // The half of a transfer the app made gives way to the real line by itself.
+                .Where(t => left.Contains(t.Id) && t.MadeFor is null)
+                .Where(t => Days(t) == 0 || (Days(t) <= DateShift && (t.StatementId is null || SameOperation(t.RawLabel, r.Label))))
+                .OrderBy(Days).ThenBy(t => t.Id)
+                .FirstOrDefault();
+            if (like is not null) mark(r, like, false);
         }
     }
 
@@ -433,6 +476,7 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
         long accountId = 0, statementId = 0;
         int added = 0, skipped = 0;
         var learned = new List<(string Key, string Brand, string? Category)>();
+        var kept = new List<DraftRow>();
         db.InTransaction(() =>
         {
             var bankId = request.BankId;
@@ -454,7 +498,6 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
                 Last4 = draft.Parse.Last4,
                 BankId = bankId,
             });
-            var included = draft.Rows.Where(r => !edits.TryGetValue(r.Index, out var e) || e.Include).ToList();
             statementId = db.AddStatement(new StatementRecord
             {
                 AccountId = accountId,
@@ -468,9 +511,14 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
                 Method = draft.Parse.Method + (draft.Parse.UsedOcr ? " + OCR" : ""),
                 ImportedAt = DateTime.UtcNow,
             });
-            foreach (var r in included)
+            foreach (var r in draft.Rows)
             {
-                if (r.Duplicate) { skipped++; continue; }
+                if (!(edits.GetValueOrDefault(r.Index)?.Include ?? !r.Duplicate))
+                {
+                    if (r.Same is not null) skipped++;
+                    continue;
+                }
+                kept.Add(r);
                 var t = new Transaction
                 {
                     AccountId = accountId, StatementId = statementId, Date = r.Date, Booked = r.Booked == r.Date ? null : r.Booked, Amount = r.Amount, Currency = currency,
@@ -499,7 +547,6 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
         transactions.ReapplyRules();
         transactions.RecogniseDeferredCards(accountId);
         _drafts.TryRemove(draft.Id, out _);
-        var kept = draft.Rows.Where(r => !r.Duplicate).ToList();
         return new CommitResult(statementId, accountId, added, skipped,
             kept.Count > 0 ? kept.Min(r => r.Date).ToString("yyyy-MM-dd") : null,
             kept.Count > 0 ? kept.Max(r => r.Date).ToString("yyyy-MM-dd") : null);

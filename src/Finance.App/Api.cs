@@ -527,7 +527,8 @@ internal static class Api
             rows = d.Rows.Select(r => new
             {
                 r.Index, date = r.Date.ToString("yyyy-MM-dd"), r.Label, r.Amount, r.Balance, r.Brand, r.CategoryId,
-                brandSource = r.BrandSource.ToString(), categorySource = r.CategorySource.ToString(), r.Duplicate, r.Page, r.Top,
+                brandSource = r.BrandSource.ToString(), categorySource = r.CategorySource.ToString(), r.Duplicate,
+                same = r.Same is { } x ? new { date = x.Date.ToString("yyyy-MM-dd"), x.Label, x.FileName } : null, r.Page, r.Top,
             }),
         };
     }

@@ -323,7 +323,10 @@ export interface DraftRow {
   categoryId: string
   brandSource: string
   categorySource: string
+  /** Already in the account: left out unless the person keeps it. */
   duplicate: boolean
+  /** The operation of the account it is the same as, or may be (duplicate false); fileName null: entered by hand. */
+  same: { date: string; label: string; fileName: string | null } | null
   page: number
   top: number
 }
@@ -372,7 +375,7 @@ export interface Draft {
 }
 
 /** allOfBrand false: the new category is for this line only. */
-export interface DraftEdit { index: number; brand: string | null; categoryId: string | null; include: boolean; allOfBrand?: boolean }
+export interface DraftEdit { index: number; brand: string | null; categoryId: string | null; include: boolean | null; allOfBrand?: boolean }
 export interface CommitResult { statementId: number; accountId: number; added: number; skippedDuplicates: number; firstDate: string | null; lastDate: string | null }
 
 export interface StatementInfo {

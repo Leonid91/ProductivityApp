@@ -2065,3 +2065,28 @@ real app with `tools/e2e/perf.mjs`.
 - Unit 5782/5782. Integration 1452/1452, 2 skipped. Page 67/67. 0 compiler warnings.
 - End-to-end: 280/280 (WebView2).
 - Not run on a real Mac or Linux computer.
+
+## December 26th, 2026 - Import: possible duplicates decided by hand - Commit 73
+
+### Added
+- When a file shares lines with the account it is imported into, its card shows them in a table, Possible duplicates: the
+  line of the file, the operation already in the app, its date and the file it came from (or "Entered by hand"), and
+  Duplicate or Keep both, for each line or for all.
+- Lines the app is not sure of are in the table too, first, and kept unless said otherwise: the same amount on the same day
+  under another wording, the same shop up to 3 days apart where two statements meet, an operation entered by hand up to
+  3 days apart.
+- tests/Finance.EndToEndTests/duplicates.mjs: this check, through the app off-screen, with the brand and the category of an
+  expense, an income and a transfer entered by hand.
+
+### Changed
+- A line already imported can be ticked and imported again; it was locked. Left alone, it stays out as before.
+
+### Fixed
+- Several files open together: the lines a file shares with another one just imported are shown at once. They were left out
+  when saving, but the card still counted them as new.
+
+### Checked
+- Possible duplicates through the app off-screen (duplicates.mjs): 16/16. Transfers (transfers.mjs): 18/18.
+- Unit 5782/5782. Integration 1474/1474, 2 skipped. Page 67/67. 0 compiler warnings.
+- End-to-end: 280/280 (WebView2).
+- Not run on a real Mac or Linux computer.
