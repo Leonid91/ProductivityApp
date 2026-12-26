@@ -167,7 +167,17 @@ internal static class Api
         // While an operation is entered: how many identical ones the day already has (a warning, never a refusal).
         b.Register("tx.sameOnDay", p => new
         {
-            count = s.Transactions.SameOnDay(p.Get<string>("date"), p.Get<decimal>("amount"), p.Get<string>("brand"), p.Opt<long?>("accountId"), p.Opt<long?>("except")),
+            count = s.Transactions.SameOnDay(p.Get<string>("date"), p.Get<decimal>("amount"), p.Get<string>("brand"), p.Opt<long?>("accountId"), p.Opt<long?>("except"),
+                p.Opt<bool?>("transfer") ?? false),
+        });
+        // A transfer from account to account: what is edited, and its two sides chosen in place in the table.
+        b.Register("tx.transfer", p => s.Transactions.Transfer(p.Get<long>("id")));
+        b.Register("tx.setEnds", p => s.Transactions.SetEnds(p.Get<long>("id"), p.Get<TransferEnds>("ends")));
+        // What an amount is in another currency on a day (null: no rate known).
+        b.Register("tx.convert", p => new
+        {
+            amount = s.Transactions.Convert?.Invoke(p.Get<decimal>("amount"), p.Get<string>("from"), p.Get<string>("to"), ParseDate(p.Get<string>("date"))) is { } v
+                ? Math.Round(v, 2, MidpointRounding.AwayFromZero) : (decimal?)null,
         });
         b.Register("tx.update", p => s.Transactions.Update(p.Get<long>("id"), p.Get<TransactionInput>("input"), p.Opt<bool?>("allOfBrand") ?? true));
         b.Register("tx.delete", p => { s.Transactions.Delete(p.Get<long>("id")); return null; });
@@ -551,7 +561,7 @@ internal static class Api
     private static object Brands(AppServices s)
     {
         var rules = s.Db.BrandRules();
-        var txs = s.Db.AllTransactions();
+        var txs = s.Db.AllTransactions().Where(t => t.MadeFor is null).ToList();
         var brandCats = rules.Where(r => r.MerchantKey.Length == 0).ToDictionary(r => r.Brand, StringComparer.OrdinalIgnoreCase);
         var brands = txs.GroupBy(t => t.Brand, StringComparer.OrdinalIgnoreCase).Select(g =>
         {

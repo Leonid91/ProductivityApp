@@ -15,20 +15,28 @@ import { BrandCell, HeaderButton, Pager, saveOperation } from './TransactionTabl
 import { useKept } from '../keep'
 import { useStepper } from '../pace'
 import { ROW_EDIT_WIDTH, RowActions } from './RowActions'
+import { EndMenu } from './TransferEnds'
 
 const NONE_HIDDEN = new Set<string>()
 
 /** What the lines of the table do: the table's own functions. */
-interface MoveActs { setCategory: (m: MovementView, id: string) => void; onEdit: (t: TransactionView) => void; update: (t: TransactionView, patch: Partial<TransactionInput>) => void; learned: (changed: number, brand: string) => void; brands: () => string[] }
+interface MoveActs { setCategory: (m: MovementView, id: string) => void; onEdit: (t: TransactionView) => void; update: (t: TransactionView, patch: Partial<TransactionInput>) => void; learned: (changed: number, brand: string) => void; brands: () => string[]; setEnds: (m: MovementView, from: number | null, to: number | null) => void }
 
-/** An account (or a place outside the app), and its kind under it. */
-function Place({ name, outside, type }: { name: string; outside: boolean; type: string | null }) {
+/** An account (or a place outside the app), its bank and its kind under it; clicked, another one is chosen. */
+function Place({ side, name, outside, type, bank, account, other, onPick }: {
+  side: 'from' | 'to'; name: string; outside: boolean; type: string | null; bank: string | null
+  account: number | null; other: number | null; onPick: (v: number | null) => void
+}) {
   const theme = useTheme()
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   return (
-    <div className="p-place">
+    <>
+    <button className="p-cell-edit p-place" data-place={side} aria-label={`Change where it ${side === 'from' ? 'comes from' : 'goes'}: ${name}`} onClick={(e) => setAnchor(e.currentTarget)}>
       <p className="p-body2 p-place-name" style={{ fontWeight: outside ? 520 : 600, color: outside ? theme.palette.outside : theme.palette.text.primary }}>{name}</p>
-      {type && <span className="p-caption p-place-type">{type}</span>}
-    </div>
+      {type && <span className="p-caption p-place-type">{bank ? `${bank} · ${type}` : type}</span>}
+    </button>
+    {anchor && <EndMenu anchor={anchor} value={account} other={other} onClose={() => setAnchor(null)} onPick={onPick} />}
+    </>
   )
 }
 
@@ -54,13 +62,13 @@ const MoveRow = memo(function MoveRow({ m, tx, currency, act }: { m: MovementVie
           </span>
         )}
       </td>
-      <td><Place name={m.from} outside={m.fromOutside} type={m.fromType} /></td>
+      <td><Place side="from" name={m.from} outside={m.fromOutside} type={m.fromType} bank={m.fromBank} account={m.fromAccount} other={m.toAccount} onPick={(v) => act.setEnds(m, v, m.toAccount)} /></td>
       <td><Glyph icon={East} size={16} style={{ color: theme.palette.text.disabled, display: 'block' }} /></td>
-      <td><Place name={m.to} outside={m.toOutside} type={m.toType} /></td>
+      <td><Place side="to" name={m.to} outside={m.toOutside} type={m.toType} bank={m.toBank} account={m.toAccount} other={m.fromAccount} onPick={(v) => act.setEnds(m, m.fromAccount, v)} /></td>
       <td>{tx && <TagCell operationId={tx.id} own={tx.ownTags} all={tx.tags} categoryName={category(tx.categoryId).name} />}</td>
       <td className="tnum" style={{ textAlign: 'right', fontWeight: 560, whiteSpace: 'nowrap' }}>
         {/* Typed as the size moved: the operation keeps its direction (and its currency, when converted). */}
-        {tx ? <AmountCell value={m.amount} editValue={tx.original != null ? Math.abs(tx.original) : undefined} onSave={(amount) => act.update(tx, { amount: Math.sign(tx.amount || -1) * Math.abs(amount) })}>{money(m.amount, currency)}</AmountCell> : money(m.amount, currency)}
+        {tx ? <AmountCell value={m.amount} editValue={Math.abs(tx.original ?? tx.amount)} onSave={(amount) => act.update(tx, { amount: Math.sign(tx.amount || -1) * Math.abs(amount) })}>{money(m.amount, currency)}</AmountCell> : money(m.amount, currency)}
       </td>
       <td style={{ textAlign: 'right', paddingRight: 4 }}>
         {tx && <RowActions onEdit={() => act.onEdit(tx)} />}
@@ -94,6 +102,15 @@ export const MovementsTable = memo(function MovementsTable({ keep, movements, tr
     try {
       const r = await api.tx.setCategory(m.editId, id, all)
       notify(all ? `Saved for every “${m.label}”` + (r.changed ? ` · ${plural(r.changed, 'other operation')} updated` : '') : 'Category changed for this operation only')
+      dataChanged()
+    } catch (e) {
+      fail(e)
+    }
+  }
+  const setEnds = async (m: MovementView, from: number | null, to: number | null) => {
+    try {
+      await api.tx.setEnds(m.editId, { from, to })
+      notify('Operation updated')
       dataChanged()
     } catch (e) {
       fail(e)
@@ -145,14 +162,15 @@ export const MovementsTable = memo(function MovementsTable({ keep, movements, tr
     dataChanged()
   }
   const brands = () => labelChoices.map((c) => c.key)
-  const latest = useRef({ setCategory, onEdit, update, learned, brands })
-  useLayoutEffect(() => { latest.current = { setCategory, onEdit, update, learned, brands } })
+  const latest = useRef({ setCategory, onEdit, update, learned, brands, setEnds })
+  useLayoutEffect(() => { latest.current = { setCategory, onEdit, update, learned, brands, setEnds } })
   const act = useMemo<MoveActs>(() => ({
     setCategory: (m, id) => void latest.current.setCategory(m, id),
     onEdit: (t) => latest.current.onEdit(t),
     update: (t, patch) => void latest.current.update(t, patch),
     learned: (n, b) => latest.current.learned(n, b),
     brands: () => latest.current.brands(),
+    setEnds: (m, from, to) => void latest.current.setEnds(m, from, to),
   }), [])
 
 

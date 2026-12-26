@@ -279,6 +279,7 @@ export function CalendarPage() {
             return (
               <Box
                 key={t.id}
+                data-day-operation
                 onClick={() => { if (t.originalCurrency) api.tx.get(t.id).then(setEditing, fail); else setEditing(t) }}
                 sx={{ display: 'flex', alignItems: 'center', gap: 1.5, p: 1, mx: -1, borderRadius: 2.5, cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' } }}
               >

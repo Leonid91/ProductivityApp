@@ -173,8 +173,10 @@ public static class Movements
                 // As the banks wrote them (the period's may be converted): two currencies, an international transfer.
                 var (so, si) = (linked.GetValueOrDefault(out_.Id) ?? out_, linked.GetValueOrDefault(in_.Id) ?? in_);
                 var across = so.Currency != si.Currency;
+                // The half to edit: one the period shows (each bank's part shows its own), the bank's line before one made by the app.
+                var edit = new[] { out_, in_ }.OrderBy(x => inPeriod.ContainsKey(x.Id) ? 0 : 1).ThenBy(x => x.MadeFor is null ? 0 : 1).First();
                 list.Add(new MovementView(Iso(out_.Date), out_.CategoryId, out_.Brand, amount, Name(out_.AccountId), Name(in_.AccountId),
-                    false, false, out_.Id, in_.Id, FromAccount: out_.AccountId, ToAccount: in_.AccountId,
+                    false, false, edit.Id, edit == out_ ? in_.Id : out_.Id, FromAccount: out_.AccountId, ToAccount: in_.AccountId,
                     Sent: across ? -so.Amount : null, SentCurrency: across ? so.Currency : null,
                     Received: across ? si.Amount : null, ReceivedCurrency: across ? si.Currency : null));
                 continue;
@@ -183,7 +185,9 @@ public static class Movements
             string counterpart;
             var counterpartOutside = true;
             long? counterpartId = null;
-            if (t.CategoryId == Categories.CardPayments && kind != AccountKind.CreditCard && t.Amount < 0)
+            if (t.OtherAccount is { } chosen && chosen != Transaction.OutsideApp && accounts.ContainsKey(chosen))
+                (counterpart, counterpartOutside, counterpartId) = (Name(chosen), false, chosen);
+            else if (t.OtherAccount is null && t.CategoryId == Categories.CardPayments && kind != AccountKind.CreditCard && t.Amount < 0)
             {
                 // A card paid from this account: the card is the person's own even when its other half is not imported.
                 if (cards.Count == 1) { counterpart = cards[0].Name; counterpartOutside = false; counterpartId = cards[0].Id; }

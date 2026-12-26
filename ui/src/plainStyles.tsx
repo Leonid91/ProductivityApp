@@ -116,6 +116,7 @@ function css(t: Theme): string {
 .p-pager{display:flex;align-items:center;justify-content:space-between;gap:${t.spacing(2)};margin-top:${t.spacing(1.5)};min-height:32px}
 .p-pager>.p-body2{color:${p.text.secondary}}
 .p-place{min-width:0}
+button.p-place{white-space:normal;text-align:left}
 .p-place-name{overflow-wrap:anywhere;line-height:1.3}
 .p-place-type{display:block;line-height:1.2}
 `

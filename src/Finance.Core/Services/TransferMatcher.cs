@@ -22,6 +22,8 @@ namespace ProductivityApp.Finance.Services;
 /// movements. A transfer service is one of <see cref="Services"/>, or any bank of the person holding money in several
 /// currencies when the wording of an operation names it.</item>
 /// </list>
+/// The accounts the person chose for a movement win over all of it: its other half is looked for in the account they
+/// chose and nowhere else, and made when that account has no line for it (see <see cref="MakeHalves"/>).
 /// </remarks>
 public static class TransferMatcher
 {
@@ -101,14 +103,22 @@ public static class TransferMatcher
             if (!seen.TryGetValue((t.RawLabel, t.Brand), out var s)) seen[(t.RawLabel, t.Brand)] = s = Service(t.RawLabel + " " + t.Brand, known);
             return s ?? held.GetValueOrDefault(t.AccountId);
         }
+        var used = new HashSet<long>();
+        var pairs = new List<(Transaction Out, Transaction In)>();
+        var all = db.AllTransactions();
+        var made = all.Where(t => t.MadeFor is not null).GroupBy(t => t.MadeFor!.Value).ToDictionary(g => g.Key, g => g.First());
+        foreach (var (t, real) in Chosen(all, accounts, convert))
+        {
+            if ((real ?? made.GetValueOrDefault(t.Id)) is not { } half || !used.Add(half.Id)) continue;
+            used.Add(t.Id);
+            pairs.Add(t.Amount < 0 ? (t, half) : (half, t));
+        }
         // A movement the person marked by hand still pairs with its other half (to show where the money went);
-        // anything else they categorised by hand stays out of the pairing.
-        var txs = db.AllTransactions().Where(t => t.CategorySource != ValueSource.User || IsMovement(t)).ToList();
+        // anything else they categorised by hand stays out of the pairing, and so do the ones whose sides they chose.
+        var txs = all.Where(t => t.MadeFor is null && t.OtherAccount is null && (t.CategorySource != ValueSource.User || IsMovement(t))).ToList();
         var service = txs.ToDictionary(t => t.Id, ServiceOf);
         var outgoing = txs.Where(t => t.Amount < 0).OrderBy(t => t.Date).ThenBy(t => t.Id).ToList();
         var incoming = txs.Where(t => t.Amount > 0).GroupBy(t => (t.Amount, t.Currency)).ToDictionary(g => g.Key, g => g.OrderBy(t => t.Date).ToList());
-        var used = new HashSet<long>();
-        var pairs = new List<(Transaction Out, Transaction In)>();
 
         foreach (var o in outgoing)
         {
@@ -170,6 +180,89 @@ public static class TransferMatcher
                 changed++;
             }
         }
+    }
+
+    /// <summary>
+    /// The movements whose other account the person chose, each with the line of that account that is its other half: the
+    /// opposite amount (within <see cref="CurrencyTolerance"/> in another currency), the nearest day up to
+    /// <see cref="ServiceWindow"/> days apart; null when the account has none.
+    /// </summary>
+    private static List<(Transaction Movement, Transaction? Half)> Chosen(List<Transaction> all, Dictionary<long, Account> accounts, Converter? convert)
+    {
+        var chosen = all.Where(t => t.MadeFor is null && t.OtherAccount is { } o && o != t.AccountId && accounts.ContainsKey(o) && IsMovement(t)).ToList();
+        if (chosen.Count == 0) return [];
+        var wanted = chosen.Select(t => t.OtherAccount!.Value).ToHashSet();
+        var lines = all.Where(t => t.MadeFor is null && wanted.Contains(t.AccountId) && (IsMovement(t) || (t.CategorySource != ValueSource.User && !IsSpendingOrIncome(t))))
+            .ToLookup(t => t.AccountId);
+        var taken = new HashSet<long>();
+        var result = new List<(Transaction, Transaction?)>();
+        foreach (var t in chosen)
+        {
+            if (taken.Contains(t.Id)) continue; // the other half of one before it, chosen from both sides
+            Transaction? best = null;
+            foreach (var i in lines[t.OtherAccount!.Value])
+            {
+                if (i.Id == t.Id || taken.Contains(i.Id) || Math.Sign(i.Amount) == Math.Sign(t.Amount) || (i.OtherAccount is { } back && back != t.AccountId)) continue;
+                if (Days(i, t) > ServiceWindow || (best is not null && Days(i, t) >= Days(best, t)) || !SameMoney(t, i, convert)) continue;
+                best = i;
+            }
+            taken.Add(t.Id);
+            if (best is not null) taken.Add(best.Id);
+            result.Add((t, best));
+        }
+        return result;
+    }
+
+    private static int Days(Transaction a, Transaction b) => Math.Abs(a.Date.DayNumber - b.Date.DayNumber);
+
+    private static bool SameMoney(Transaction t, Transaction half, Converter? convert)
+    {
+        if (half.Currency == t.Currency) return half.Amount == -t.Amount;
+        var expected = t.OtherAmount ?? convert?.Invoke(Math.Abs(t.Amount), t.Currency, half.Currency, t.Date);
+        return expected is > 0 && Math.Abs(Math.Abs(half.Amount) - expected.Value) / expected.Value <= CurrencyTolerance;
+    }
+
+    /// <summary>
+    /// Makes the other half of every movement whose other account the person chose when that account has no line for it
+    /// (an account kept by hand), keeps it the same as its movement, and takes it away once a statement brings the real
+    /// line or the movement is no longer one. Run before the movements are linked.
+    /// </summary>
+    public static void MakeHalves(Database db, Converter? convert = null)
+    {
+        var all = db.AllTransactions();
+        var made = all.Where(t => t.MadeFor is not null).ToList();
+        var accounts = db.Accounts().ToDictionary(a => a.Id);
+        var missing = Chosen(all, accounts, convert).Where(x => x.Half is null).ToDictionary(x => x.Movement.Id, x => x.Movement);
+        if (made.Count == 0 && missing.Count == 0) return;
+        db.InTransaction(() =>
+        {
+            foreach (var m in made)
+            {
+                var wanted = missing.Remove(m.MadeFor!.Value, out var movement) ? Half(movement) : null;
+                if (wanted is null) { db.DeleteTransaction(m.Id); continue; }
+                wanted.Id = m.Id;
+                if (Same(m, wanted)) continue;
+                db.UpdateTransaction(wanted);
+            }
+            foreach (var movement in missing.Values)
+                if (Half(movement) is { } half) db.AddTransaction(half);
+        });
+
+        Transaction? Half(Transaction t)
+        {
+            var account = accounts[t.OtherAccount!.Value];
+            var amount = account.Currency == t.Currency ? Math.Abs(t.Amount) : t.OtherAmount ?? convert?.Invoke(Math.Abs(t.Amount), t.Currency, account.Currency, t.Date);
+            if (amount is not > 0) return null;
+            return new Transaction
+            {
+                AccountId = account.Id, Currency = account.Currency, Date = t.Date, MadeFor = t.Id,
+                Amount = -Math.Sign(t.Amount) * Math.Round(amount.Value, 2, MidpointRounding.AwayFromZero),
+                Brand = t.Brand, BrandSource = ValueSource.User, CategoryId = t.CategoryId, CategorySource = ValueSource.User, MerchantKey = t.MerchantKey,
+            };
+        }
+
+        static bool Same(Transaction a, Transaction b) => (a.AccountId, a.Currency, a.Date, a.Amount, a.Brand, a.CategoryId, a.BrandSource, a.CategorySource)
+            == (b.AccountId, b.Currency, b.Date, b.Amount, b.Brand, b.CategoryId, b.BrandSource, b.CategorySource);
     }
 
     /// <summary>
@@ -334,7 +427,7 @@ public static class TransferMatcher
     {
         var cards = accounts.Values.Where(a => a.Kind == AccountKind.CreditCard).Select(a => a.Id).ToHashSet();
         var all = db.AllTransactions();
-        var spans = all.Where(t => cards.Contains(t.AccountId)).GroupBy(t => t.AccountId)
+        var spans = all.Where(t => t.MadeFor is null && cards.Contains(t.AccountId)).GroupBy(t => t.AccountId)
             .Select(g => (From: g.Min(t => t.Date), To: g.Max(t => t.Date)))
             .Concat(db.Statements().Where(s => cards.Contains(s.AccountId) && s.PeriodStart is not null && s.PeriodEnd is not null)
                 .Select(s => (From: s.PeriodStart!.Value, To: s.PeriodEnd!.Value)))

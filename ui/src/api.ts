@@ -130,6 +130,9 @@ export interface MovementView {
   /** Type of an own account ("Chequing account"); null for the outside. */
   fromType: string | null
   toType: string | null
+  /** The own account; null for the outside. */
+  fromAccount: number | null
+  toAccount: number | null
   /** The bank of an own account; null for the outside. */
   fromBank: string | null
   toBank: string | null
@@ -399,7 +402,11 @@ export interface FolderListing { path: string; parent: string | null; entries: F
 export interface BrandInfo { brand: string; count: number; spent: number; received: number; categoryId: string; learned: boolean; currency: string; lastDate: string; wordings: string[] }
 export interface BrandRule { id: number; merchantKey: string; brand: string; categoryId: string | null; updatedAt: string }
 
-export interface TransactionInput { date: string; amount: number; brand: string; categoryId: string; accountId: number | null; note: string | null; earned?: number | null }
+export interface TransactionInput { date: string; amount: number; brand: string; categoryId: string; accountId: number | null; note: string | null; earned?: number | null; ends?: TransferEnds }
+/** The two sides of a transfer: an account, or null for outside the app. received: what arrived, when it is in another currency. */
+export interface TransferEnds { from: number | null; to: number | null; received?: number | null }
+/** A transfer as it is edited; bothRead: each side is a line of its own account, whose amount stays as it is. */
+export interface TransferView { operation: TransactionView; from: number | null; to: number | null; amount: number; received: number | null; bothRead: boolean }
 
 /**
  * An entry of the log: its number, date (to the second), type, and its full details: who wrote it and what, everything
@@ -484,8 +491,13 @@ export const api = {
     get: (id: number) => invoke<TransactionView>('tx.get', { id }),
     create: (input: TransactionInput) => invoke<TransactionView>('tx.create', { input }),
     /** How many operations of that day are exactly this one (same amount, brand and account). */
-    sameOnDay: (date: string, amount: number, brand: string, accountId: number | null, except: number | null) =>
-      invoke<{ count: number }>('tx.sameOnDay', { date, amount, brand, accountId, except }),
+    sameOnDay: (date: string, amount: number, brand: string, accountId: number | null, except: number | null, transfer: boolean) =>
+      invoke<{ count: number }>('tx.sameOnDay', { date, amount, brand, accountId, except, transfer }),
+    transfer: (id: number) => invoke<TransferView>('tx.transfer', { id }),
+    /** The two sides of a transfer, everything else kept. */
+    setEnds: (id: number, ends: TransferEnds) => invoke<TransactionView>('tx.setEnds', { id, ends }),
+    /** An amount in another currency at the rate of a day (null: none known). */
+    convert: (amount: number, from: string, to: string, date: string) => invoke<{ amount: number | null }>('tx.convert', { amount, from, to, date }),
     update: (id: number, input: TransactionInput, allOfBrand = true) => invoke<TransactionView>('tx.update', { id, input, allOfBrand }),
     remove: (id: number) => invoke<null>('tx.delete', { id }),
   },

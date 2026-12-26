@@ -35,9 +35,10 @@ public sealed partial class TagService(Database db)
     /// <summary>The tags of one operation itself; the tags it gets from its category stay with the category.</summary>
     public void SetOperationTags(long operationId, IReadOnlyCollection<long> tagIds)
     {
-        if (db.GetTransaction(operationId) is null) throw new KeyNotFoundException("This operation no longer exists.");
+        var operation = db.GetTransaction(operationId) ?? throw new KeyNotFoundException("This operation no longer exists.");
         foreach (var t in tagIds) Find(t);
-        db.SetOperationTags(operationId, tagIds);
+        // The two halves of one transfer carry the same tags when the app made one of them.
+        db.SetOperationTags(operation.MadeFor ?? operationId, tagIds);
     }
 
     /// <summary>The tags a category gives to every operation in it, and in the categories nested in it.</summary>

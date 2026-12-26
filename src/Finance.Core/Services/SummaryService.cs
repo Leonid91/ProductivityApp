@@ -516,6 +516,7 @@ public sealed class SummaryService(Database db)
         Id = t.Id, AccountId = t.AccountId, StatementId = t.StatementId, Date = t.Date, Booked = t.Booked, Amount = amount, Currency = currency,
         RawLabel = t.RawLabel, MerchantKey = t.MerchantKey, Brand = t.Brand, BrandSource = t.BrandSource, CategoryId = t.CategoryId,
         CategorySource = t.CategorySource, Note = t.Note, BankCategory = t.BankCategory, LinkedId = t.LinkedId, Earned = earned,
+        OtherAccount = t.OtherAccount, OtherAmount = t.OtherAmount, MadeFor = t.MadeFor,
     };
 
     private PeriodSummary Build(List<Transaction> txs, DateOnly from, DateOnly to, Granularity g, string currency,
@@ -644,7 +645,7 @@ public sealed class SummaryService(Database db)
     public static TransactionView View(Transaction t, string? recurring, TagIndex? tags) => new(
         t.Id, t.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), t.Amount, t.Currency, t.Brand, t.CategoryId,
         t.CategorySource.ToString(), t.BrandSource.ToString(), t.RawLabel, t.Note, t.AccountId, t.StatementId,
-        recurring, t.LinkedId, t.Earned, tags?.Own(t.Id) ?? [], tags?.Of(t.Id, t.CategoryId) ?? []);
+        recurring, t.LinkedId, t.Earned, tags?.Own(t.MadeFor ?? t.Id) ?? [], tags?.Of(t.MadeFor ?? t.Id, t.CategoryId) ?? []);
 
     /// <summary>What was spent and earned, counted as in the period's totals (an investment's earned part is income).</summary>
     public static (decimal Expenses, decimal Earnings) Totals(IEnumerable<Transaction> txs)

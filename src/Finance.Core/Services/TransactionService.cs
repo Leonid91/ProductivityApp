@@ -6,7 +6,16 @@ using ProductivityApp.Finance.Storage;
 namespace ProductivityApp.Finance.Services;
 
 /// <param name="Earned">For money back from an investment: the part that was gain, counted as income (null: none given).</param>
-public sealed record TransactionInput(string Date, decimal Amount, string Brand, string CategoryId, long? AccountId, string? Note, decimal? Earned = null);
+/// <param name="Ends">For a transfer: the accounts it goes from and to. Amount is then what left the first (or what arrived, from outside the app), without sign, and AccountId is not used.</param>
+public sealed record TransactionInput(string Date, decimal Amount, string Brand, string CategoryId, long? AccountId, string? Note, decimal? Earned = null, TransferEnds? Ends = null);
+
+/// <summary>The two sides of a transfer, each one of the person's accounts, or null for outside the app.</summary>
+/// <param name="Received">What arrived, in the currency of the account it arrives in, when that is not the currency it left in (null: converted at the rate of the day).</param>
+public sealed record TransferEnds(long? From, long? To, decimal? Received = null);
+
+/// <summary>A transfer as it is edited: its operation, its two sides (null: outside the app), what left and what arrived.</summary>
+/// <param name="BothRead">Each side is a line of its own account: the amount of the other one is not changed with this one.</param>
+public sealed record TransferView(TransactionView Operation, long? From, long? To, decimal Amount, decimal? Received, bool BothRead);
 
 /// <summary>Manual changes to operations. Every brand or category correction teaches the dictionary.</summary>
 public sealed class TransactionService(Database db)
@@ -17,6 +26,15 @@ public sealed class TransactionService(Database db)
     private BankingSystem SystemOf(long accountId) => db.Accounts().FirstOrDefault(a => a.Id == accountId)?.System ?? BankingSystem.NorthAmerica;
 
     /// <summary>
+    /// The operation to change: the half of a transfer made by the app stands for the operation it was made for.
+    /// </summary>
+    private Transaction Find(long id)
+    {
+        var t = db.GetTransaction(id) ?? throw new KeyNotFoundException("This operation no longer exists.");
+        return t.MadeFor is { } of ? db.GetTransaction(of) ?? t : t;
+    }
+
+    /// <summary>
     /// Sets the category of one operation. With <paramref name="allOfBrand"/>, every operation of the same brand, past and
     /// future, gets it too (the brand is learned); otherwise only this one changes and nothing is learned.
     /// Returns how many other operations changed.
@@ -24,7 +42,8 @@ public sealed class TransactionService(Database db)
     public int SetCategory(long id, string categoryId, bool allOfBrand = true)
     {
         if (!Categories.Exists(categoryId)) throw new ArgumentException($"Unknown category '{categoryId}'.");
-        var t = db.GetTransaction(id) ?? throw new KeyNotFoundException("This operation no longer exists.");
+        var t = Find(id);
+        id = t.Id;
         var before = db.AllTransactions().ToDictionary(x => x.Id, x => x.CategoryId);
         t.CategoryId = categoryId;
         t.CategorySource = ValueSource.User;
@@ -56,7 +75,7 @@ public sealed class TransactionService(Database db)
         brand = brand.Trim();
         if (brand.Length == 0) throw new ArgumentException("The brand name is empty.");
         if (brand.Length > 80) throw new ArgumentException("The brand name is too long.");
-        var t = db.GetTransaction(id) ?? throw new KeyNotFoundException("This operation no longer exists.");
+        var t = Find(id);
         t.Brand = brand;
         t.BrandSource = ValueSource.User;
         db.InTransaction(() =>
@@ -76,33 +95,134 @@ public sealed class TransactionService(Database db)
     /// <summary>
     /// How many operations already stored are exactly the one being entered: the same day, amount, brand and account
     /// (<paramref name="except"/>: the one being edited). Two identical coffees in a day happen: the person is told,
-    /// nothing is refused.
+    /// nothing is refused. A <paramref name="transfer"/> is the same whatever its brand: a bank words it its own way.
     /// </summary>
-    public int SameOnDay(string date, decimal amount, string brand, long? accountId, long? except)
+    public int SameOnDay(string date, decimal amount, string brand, long? accountId, long? except, bool transfer = false)
     {
-        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", out var day) || amount == 0 || brand.Trim().Length == 0) return 0;
+        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", out var day) || amount == 0 || (!transfer && brand.Trim().Length == 0)) return 0;
         var rounded = decimal.Round(amount, 2, MidpointRounding.AwayFromZero);
-        return db.Transactions(day, day).Count(t => t.Id != except && t.Amount == rounded
-            && string.Equals(t.Brand, brand.Trim(), StringComparison.OrdinalIgnoreCase) && (accountId is null || t.AccountId == accountId));
+        return db.Transactions(day, day).Count(t => t.Id != except && t.MadeFor is null && t.Amount == rounded
+            && (transfer ? Categories.IsTransfer(t.CategoryId) : string.Equals(t.Brand, brand.Trim(), StringComparison.OrdinalIgnoreCase)) && (accountId is null || t.AccountId == accountId));
     }
 
     public TransactionView Create(TransactionInput input)
     {
         var t = new Transaction();
+        input = Place(t, input);
         Apply(t, input);
         // Every operation is in an account, and every account is at a bank.
         t.AccountId = input.AccountId is { } id && db.Accounts().Any(a => a.Id == id) ? id : throw new ArgumentException("Choose the account of the operation.");
         t.Currency = db.Accounts().First(a => a.Id == t.AccountId).Currency;
         t.Id = db.AddTransaction(t);
-        return SummaryService.View(t, db.TagIndex());
+        // The other half of a transfer: found in the other account, or made there.
+        if (Categories.IsTransfer(t.CategoryId)) ReapplyRules();
+        return SummaryService.View(db.GetTransaction(t.Id)!, db.TagIndex());
+    }
+
+    /// <summary>
+    /// The transfer an operation is (either half of it), as the period shows it: from which account to which.
+    /// </summary>
+    public TransferView Transfer(long id)
+    {
+        var t = Find(id);
+        var other = t.LinkedId is { } l ? db.GetTransaction(l) : null;
+        var (from, to) = EndsOf(t, other);
+        var received = other is not null && other.Currency != t.Currency ? Math.Max(t.Amount, other.Amount) : (decimal?)null;
+        var amount = other is not null && t.Amount > 0 ? -other.Amount : Math.Abs(t.Amount);
+        return new TransferView(SummaryService.View(t, db.TagIndex()), from, to, amount, received, other is { MadeFor: null });
+    }
+
+    private (long? From, long? To) EndsOf(Transaction t, Transaction? other)
+    {
+        var known = other is null ? new Dictionary<long, Transaction>() : new Dictionary<long, Transaction> { [other.Id] = other };
+        var shown = Movements.Build([t], known, db.Accounts().ToDictionary(a => a.Id)).FirstOrDefault();
+        return shown is not null ? (shown.FromAccount, shown.ToAccount) : t.Amount < 0 ? (t.AccountId, null) : (null, t.AccountId);
+    }
+
+    /// <summary>Gives a transfer its two sides, chosen in place in the table; everything else stays.</summary>
+    public TransactionView SetEnds(long id, TransferEnds ends)
+    {
+        var now = Transfer(id);
+        var (t, view) = (db.GetTransaction(now.Operation.Id)!, now.Operation);
+        var currencies = db.Accounts().ToDictionary(a => a.Id, a => a.Currency);
+        // The operation's own amount stays; the other side's, in another currency, is the one it had, or converted.
+        var amount = Math.Abs(t.Amount);
+        decimal? received = null;
+        if (ends.From is { } f && ends.To is { } o && currencies.GetValueOrDefault(f) is { } left && currencies.GetValueOrDefault(o) is { } arrived && left != arrived)
+        {
+            if (o == t.AccountId || (f != t.AccountId && t.Amount > 0))
+            {
+                received = amount;
+                amount = (ends.From == now.From && now.Received is not null ? now.Amount : Convert?.Invoke(amount, arrived, left, t.Date))
+                    ?? throw new ArgumentException($"Enter the amount sent in {left}: no exchange rate is known for that day.");
+            }
+            else if (ends.To == now.To) received = now.Received;
+        }
+        return Update(t.Id, new TransactionInput(view.Date, amount, t.Brand, t.CategoryId, null, t.Note, t.Earned, ends with { Received = received }), allOfBrand: false);
+    }
+
+    /// <summary>
+    /// Puts a transfer on its two sides: the operation stays in its own account when that is one of them, with the sign of
+    /// that side, and remembers the other one. Sides left as they were shown are not a choice: the other half goes on
+    /// being looked for. Returns the operation as its own account sees it.
+    /// </summary>
+    private TransactionInput Place(Transaction t, TransactionInput input)
+    {
+        if (input.Ends is not { } ends) return input;
+        if (!Categories.IsTransfer(input.CategoryId)) throw new ArgumentException("Only a transfer has an account it comes from and one it goes to.");
+        var accounts = db.Accounts().ToDictionary(a => a.Id);
+        Account? Known(long? id) => id is not { } x ? null : accounts.GetValueOrDefault(x) ?? throw new ArgumentException("This account no longer exists.");
+        var (from, to) = (Known(ends.From), Known(ends.To));
+        if (from is null && to is null) throw new ArgumentException("Choose at least one of your accounts.");
+        if (from is not null && from.Id == to?.Id) throw new ArgumentException("Choose two different accounts.");
+
+        var leaves = to is null || (from is not null && (t.AccountId == from.Id || (t.AccountId != to.Id && t.Amount <= 0)));
+        var (own, other) = leaves ? (from!, to) : (to!, from);
+        var amount = Math.Abs(input.Amount);
+        decimal? received = null;
+        if (from is not null && to is not null && from.Currency != to.Currency)
+        {
+            if (!DateOnly.TryParseExact(input.Date, "yyyy-MM-dd", out var day)) throw new ArgumentException("The date is not valid.");
+            received = ends.Received is > 0 ? ends.Received : Convert?.Invoke(amount, from.Currency, to.Currency, day);
+            if (received is not > 0) throw new ArgumentException($"Enter the amount received in {to.Currency}: no exchange rate is known for that day.");
+            received = decimal.Round(received.Value, 2, MidpointRounding.AwayFromZero);
+        }
+
+        var linked = t.LinkedId is { } l ? db.GetTransaction(l) : null;
+        if (t.Id == 0 || t.OtherAccount is not null || !Categories.IsTransfer(t.CategoryId) || EndsOf(t, linked) != (ends.From, ends.To))
+        {
+            t.OtherAccount = other?.Id ?? Transaction.OutsideApp;
+            // The person says it is a transfer: no wording read again makes it something else.
+            t.CategorySource = ValueSource.User;
+        }
+        t.OtherAmount = t.OtherAccount is not null && received is not null ? (leaves ? received : amount) : null;
+        if (t.AccountId != own.Id) (t.AccountId, t.Currency) = (own.Id, own.Currency);
+        return input with { Amount = leaves ? -amount : received ?? amount, AccountId = own.Id, Earned = leaves ? null : input.Earned };
+    }
+
+    /// <summary>
+    /// A half made by the app, edited as an operation of its own account: the same change, seen from the operation it was
+    /// made for.
+    /// </summary>
+    private static TransactionInput FromHalf(Transaction half, Transaction t, TransactionInput input)
+    {
+        var amount = t.Amount;
+        if (half.Currency == t.Currency) amount = -input.Amount;
+        else if (input.Amount != half.Amount) t.OtherAmount = Math.Abs(decimal.Round(input.Amount, 2, MidpointRounding.AwayFromZero));
+        return input with { Amount = amount, AccountId = t.AccountId, Note = input.Note is { Length: > 0 } ? input.Note : t.Note, Earned = t.Earned };
     }
 
     /// <summary>Saves the edits of one operation. A new category goes to the whole brand only with <paramref name="allOfBrand"/>.</summary>
     public TransactionView Update(long id, TransactionInput input, bool allOfBrand = true)
     {
-        var t = db.GetTransaction(id) ?? throw new KeyNotFoundException("This operation no longer exists.");
+        var t = Find(id);
+        if (t.Id != id && input.Ends is null) input = FromHalf(db.GetTransaction(id)!, t, input);
+        id = t.Id;
         var brandChanged = input.Brand.Trim() != t.Brand;
         var categoryChanged = input.CategoryId != t.CategoryId;
+        input = Place(t, input);
+        // An operation put in another account is in that account's currency.
+        if (input.AccountId is { } moved && moved != t.AccountId && db.Accounts().FirstOrDefault(x => x.Id == moved) is { } account) t.Currency = account.Currency;
         Apply(t, input, keepSources: true);
         if (brandChanged) t.BrandSource = ValueSource.User;
         if (categoryChanged) t.CategorySource = ValueSource.User;
@@ -115,12 +235,19 @@ public sealed class TransactionService(Database db)
                 if (brandChanged) Learn(t, t.Brand, null);
                 if (categoryChanged && allOfBrand) ApplyToBrand(t, t.CategoryId);
             });
-            ReapplyRules();
         }
+        // A transfer whose day, amount or accounts changed has its other half found (or made) again.
+        if (brandChanged || categoryChanged || Categories.IsTransfer(t.CategoryId) || t.LinkedId is not null) ReapplyRules();
         return SummaryService.View(db.GetTransaction(id)!, db.TagIndex());
     }
 
-    public void Delete(long id) => db.DeleteTransaction(id);
+    /// <summary>Deletes an operation, and the other half of it the app made; what was linked to it is looked at again.</summary>
+    public void Delete(long id)
+    {
+        var t = Find(id);
+        db.DeleteTransaction(t.Id);
+        if (t.LinkedId is not null || Categories.IsTransfer(t.CategoryId)) ReapplyRules();
+    }
 
     /// <summary>
     /// The category of a brand, set from the brand list: every operation of the brand and every wording learned for it
@@ -280,6 +407,7 @@ public sealed class TransactionService(Database db)
     public int ReapplyRules()
     {
         DateCardPurchases();
+        TransferMatcher.MakeHalves(db, Convert);
         var before = db.AllTransactions().ToDictionary(t => t.Id, t => (t.Brand, t.BrandSource, t.CategoryId, t.CategorySource));
         var classifiers = new Dictionary<BankingSystem, Classifier>();
         var accounts = db.Accounts().ToDictionary(a => a.Id);

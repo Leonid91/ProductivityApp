@@ -86,7 +86,10 @@ public static class MoneyHeld
         {
             var ops = byAccount.GetValueOrDefault(a.Id) ?? [];
             var mine = statementsOf.GetValueOrDefault(a.Id) ?? [];
-            var days = ops.Select(t => t.BookedDay)
+            // The days an account has data for are those of its own lines: a half made by the app says nothing of the others.
+            // (An account kept by hand has no other data: every operation counts.)
+            var own = ops.Where(t => t.MadeFor is null).ToList();
+            var days = (mine.Count > 0 && own.Count > 0 ? own : ops).Select(t => t.BookedDay)
                 .Concat(mine.Where(s => s.PeriodStart is not null).Select(s => s.PeriodStart!.Value))
                 .Concat(mine.Where(s => s.PeriodEnd is not null).Select(s => s.PeriodEnd!.Value)).ToList();
             if (days.Count == 0) continue;
@@ -116,7 +119,7 @@ public static class MoneyHeld
             .Select(t => (Op: t, Card: kinds[t.AccountId] == AccountKind.CreditCard))
             .Where(p => p.Card ? p.Op.Amount > 0 : p.Op.Amount < 0)
             .Select(p => (p.Op, p.Card, Others: ends.Keys
-                .Where(id => id != p.Op.AccountId && (kinds[id] == AccountKind.CreditCard) != p.Card && ends[id] < p.Op.Date.AddDays(TransferMatcher.Window)).Order().ToList()))
+                .Where(id => p.Op.OtherAccount is null && id != p.Op.AccountId && (kinds[id] == AccountKind.CreditCard) != p.Card && ends[id] < p.Op.Date.AddDays(TransferMatcher.Window)).Order().ToList()))
             .ToList();
         foreach (var g in payments.GroupBy(p => (p.Op.AccountId, p.Card, Moving: p.Others.Count > 0)))
         {

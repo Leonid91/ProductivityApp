@@ -2035,3 +2035,33 @@ real app with `tools/e2e/perf.mjs`.
 - Installation of the Windows file through the app off-screen (install.mjs): 16/16.
 - End-to-end: 280/280 (WebView2).
 - Not run on a real Mac or Linux computer.
+
+## December 26th, 2026 - Transfers: the bank and account they go from and to - Commit 72
+
+### Added
+- Add operation and Edit operation have Transfer beside Expense and Income. A transfer has two sides, From and To, each
+  with its bank and its account, or "Outside the app". Between two currencies the amount received is asked too, filled in
+  at the rate of the day.
+- In the table of transfers, From and To are changed in place: a menu lists every account under its bank.
+- When the account chosen has no line for the transfer (an account kept by hand), the app makes the other half there, so
+  its balance, the diagram and the reports have it (the calendar too, when its setting shows transfers). The half follows the operation it was made for, and
+  goes when a statement brings the real line.
+- tests/Finance.EndToEndTests/transfers.mjs: this check, through the app off-screen.
+
+### Changed
+- The sides chosen by hand win over the ones the app finds by itself; "Outside the app" chosen by hand stays outside.
+- The table of transfers shows the bank of each side.
+- Database version 21: the account chosen for the other side of an operation.
+
+### Fixed
+- A transfer from an imported account to an account added in Settings always went "outside the app".
+- A transfer entered by hand was linked to its other half only after another change.
+- An operation moved to an account in another currency kept its old currency.
+- In a bank's own part of a period, a transfer whose edited half was at another bank had no pencil.
+
+### Checked
+- Transfers through the app off-screen (transfers.mjs): 18/18. An imported account, accounts added by hand at another bank
+  and in other currencies, from the window, the table and the calendar.
+- Unit 5782/5782. Integration 1452/1452, 2 skipped. Page 67/67. 0 compiler warnings.
+- End-to-end: 280/280 (WebView2).
+- Not run on a real Mac or Linux computer.

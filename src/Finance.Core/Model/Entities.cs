@@ -99,6 +99,19 @@ public sealed class Transaction
     /// <summary>The other half of a movement between two of the person's own accounts, when it was found.</summary>
     public long? LinkedId { get; set; }
     /// <summary>
+    /// The account the person chose for the other side of a movement (where the money went, or came from):
+    /// <see cref="OutsideApp"/> when they said it is none of theirs; null when they chose nothing (the other half is looked for).
+    /// </summary>
+    public long? OtherAccount { get; set; }
+    public const long OutsideApp = 0;
+    /// <summary>What the other account received (or sent), without sign, when it is in another currency.</summary>
+    public decimal? OtherAmount { get; set; }
+    /// <summary>
+    /// This operation is the other half of that one, made by the app because the account the person chose has no line for
+    /// it (an account kept by hand). It follows that operation, and goes when a statement brings the real line.
+    /// </summary>
+    public long? MadeFor { get; set; }
+    /// <summary>
     /// For money coming back from an investment (a movement): the part the person says was earned (gain, interest),
     /// counted as income. The rest is their own money coming back. Null when not given: never guessed.
     /// </summary>
