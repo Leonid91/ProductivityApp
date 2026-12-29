@@ -147,15 +147,12 @@ try {
   if (!(await p.eval(`document.querySelector('.fc') !== null`))) { await p.clickText('Calendar', { selector: 'nav button' }); await sleep(1800) }
   await shot('9-calendar.png')
   const lines = await p.eval(`document.querySelectorAll('[data-day-operation]').length`)
-  const opens = []
-  for (let i = 0; i < 2; i++) {
-    await p.eval(`document.querySelectorAll('[data-day-operation]')[${i}].click()`)
-    await p.waitFor(`document.querySelector('[data-transfer-end=To]') !== null`, 5000, 'the transfer opened from the calendar')
-    await sleep(700)
-    opens.push(`${await end('From')} -> ${await end('To')}`)
-    await press('Cancel')
-  }
-  check('the calendar has both sides, and each opens the same transfer', lines === 2 && opens.every((o) => o === 'Northwind Bank / Everyday -> Contoso Bank / Holiday savings'), opens.join(' ; '))
+  await p.eval(`document.querySelectorAll('[data-day-operation]')[0].click()`)
+  await p.waitFor(`document.querySelector('[data-transfer-end=To]') !== null`, 5000, 'the transfer opened from the calendar')
+  await sleep(700)
+  const opened = `${await end('From')} -> ${await end('To')}`
+  await press('Cancel')
+  check('the calendar has the transfer once, with both its sides', lines === 1 && opened === 'Northwind Bank / Everyday -> Contoso Bank / Holiday savings', `${lines}: ${opened}`)
   await p.engine('report.export', { from: day(1), to: day(lastDay), granularity: 'month', folder: out, fileName: 'report' })
   check('the PDF report is made', existsSync(join(out, 'report.pdf')))
   check('no error in the page', p.consoleErrors.length === 0, p.consoleErrors.slice(0, 3).join(' | '))

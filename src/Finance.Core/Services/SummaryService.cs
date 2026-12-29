@@ -547,6 +547,8 @@ public sealed class SummaryService(Database db)
             && DateOnly.TryParse(m.Date, CultureInfo.InvariantCulture, out var day)
             && rates.Convert(s, sc, rc, day) is { } expected && rates.Convert(expected.Amount - r, rc, currency, day) is { } lost
                 ? m with { Lost = lost.Amount } : m)];
+        // Between two places: a transfer inside one account (a file holding two of them) goes nowhere on the drawings.
+        var between = movements.Where(m => m.FromAccount is null || m.FromAccount != m.ToAccount).ToList();
         var fromIso = from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var toIso = to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
@@ -637,10 +639,10 @@ public sealed class SummaryService(Database db)
             RecurringExpensePie = recurringOutSlices,
             IncomePie = incomeSlices,
             Movements = movements,
-            Flows = Movements.Flows(movements),
+            Flows = Movements.Flows(between),
             // A bank's part has none: the diagram is drawn once for every bank (see PeriodReport.Global).
-            Diagram = diagram ? FlowDiagram.Build(movements) : new FlowDiagram(0, 0, [], [], []),
-            Timeline = diagram ? TransferTimeline.Build(movements, from, to) : TransferTimeline.Empty,
+            Diagram = diagram ? FlowDiagram.Build(between) : new FlowDiagram(0, 0, [], [], []),
+            Timeline = diagram ? TransferTimeline.Build(between, from, to) : TransferTimeline.Empty,
             RecurringWithoutHousing = burden,
             RecurringWithoutHousingShare = earnings > 0 ? (double)(burden / earnings) : null,
             ExpensesShare = earnings > 0 ? (double)(expenses / earnings) : null,
@@ -769,8 +771,9 @@ public sealed class SummaryService(Database db)
         var spent = new decimal[count];
         var earned = new decimal[count];
         var deferred = new decimal[count];
-        // Movements between own accounts, by bar: other, card payments, investments (money out, money in).
-        var moved = new (decimal Out, decimal In)[count, 3];
+        // Movements between own accounts, by bar: other, card payments, investments. A transfer whose two sides are known
+        // counts once, the day the money left.
+        var moved = new decimal[count, 3];
         foreach (var t in txs)
         {
             var i = BarOf(t.Date);
@@ -780,21 +783,19 @@ public sealed class SummaryService(Database db)
             {
                 if (t.Amount < 0) spent[i] -= t.Amount; else if (t.Amount > 0) earned[i] += t.Amount;
             }
-            else if (unit == "day")
+            else if (unit == "day" && !(t.Amount > 0 && t.LinkedId is not null))
             {
                 var k = t.CategoryId == Categories.CardPayments ? 1 : t.CategoryId == Categories.Investments ? 2 : 0;
-                if (t.Amount < 0) moved[i, k].Out -= t.Amount; else if (t.Amount > 0) moved[i, k].In += t.Amount;
+                moved[i, k] += Math.Abs(t.Amount);
             }
         }
-        // A movement seen on both of its accounts counts once: the larger of what left and what arrived.
-        decimal MovedAt(int i, int k) => Math.Max(moved[i, k].Out, moved[i, k].In);
         var bars = new List<Bar>(count);
         for (var i = 0; i < count; i++)
         {
             if (unit == "day")
             {
                 var d = from.AddDays(i);
-                bars.Add(new Bar(d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), d.Day.ToString(CultureInfo.InvariantCulture), spent[i], earned[i], MovedAt(i, 0), MovedAt(i, 1), MovedAt(i, 2), deferred[i]));
+                bars.Add(new Bar(d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), d.Day.ToString(CultureInfo.InvariantCulture), spent[i], earned[i], moved[i, 0], moved[i, 1], moved[i, 2], deferred[i]));
             }
             else if (unit == "month")
             {

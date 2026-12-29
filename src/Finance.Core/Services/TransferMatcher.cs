@@ -24,6 +24,8 @@ namespace ProductivityApp.Finance.Services;
 /// </list>
 /// The accounts the person chose for a movement win over all of it: its other half is looked for in the account they
 /// chose and nowhere else, and made when that account has no line for it (see <see cref="MakeHalves"/>).
+/// One transfer is one movement however it reached the app: a transfer entered by hand that a statement already holds is
+/// that line (see <see cref="JoinByHand"/>), and the two lines of a file holding two accounts are one (see <see cref="InOneAccount"/>).
 /// </remarks>
 public static class TransferMatcher
 {
@@ -81,11 +83,6 @@ public static class TransferMatcher
     {
         var accounts = db.Accounts().ToDictionary(a => a.Id);
         var changed = CardSpendingWithoutCard(db, accounts);
-        if (accounts.Count < 2)
-        {
-            WriteLinks(db, []);
-            return changed + People(db, []);
-        }
         var bankNames = db.Banks().ToDictionary(b => b.Id, b => b.Name);
         // The person's banks holding money in several currencies are transfer services too, whatever their name, when a
         // wording names them (an ordinary bank with a second currency is not one for every operation of its accounts).
@@ -147,6 +144,8 @@ public static class TransferMatcher
             pairs.Add((o, best));
         }
 
+        pairs.AddRange(EnteredFromOutside(all, txs, used));
+
         // Then the halves in two currencies, among what is left: each way tried on its own, the one pairing the most kept.
         if (convert is not null && txs.Select(t => t.Currency).Distinct().Skip(1).Any())
         {
@@ -154,7 +153,9 @@ public static class TransferMatcher
             var withServices = Across(outgoing, txs, used, convert, accounts, service, services: true);
             var kept = withServices.Count > general.Count ? withServices : general;
             pairs.AddRange(kept);
+            foreach (var (o, i) in kept) { used.Add(o.Id); used.Add(i.Id); }
         }
+        pairs.AddRange(InOneAccount(txs, used));
 
         db.InTransaction(() =>
         {
@@ -202,7 +203,7 @@ public static class TransferMatcher
             Transaction? best = null;
             foreach (var i in lines[t.OtherAccount!.Value])
             {
-                if (i.Id == t.Id || taken.Contains(i.Id) || Math.Sign(i.Amount) == Math.Sign(t.Amount) || (i.OtherAccount is { } back && back != t.AccountId)) continue;
+                if (i.Id == t.Id || taken.Contains(i.Id) || Math.Sign(i.Amount) == Math.Sign(t.Amount) || (i.OtherAccount is { } back && back != t.AccountId && !FromOutsideByHand(i))) continue;
                 if (Days(i, t) > ServiceWindow || (best is not null && Days(i, t) >= Days(best, t)) || !SameMoney(t, i, convert)) continue;
                 best = i;
             }
@@ -211,6 +212,116 @@ public static class TransferMatcher
             result.Add((t, best));
         }
         return result;
+    }
+
+    /// <summary>A transfer entered by hand as coming from (or going) outside the app.</summary>
+    private static bool FromOutsideByHand(Transaction t) => t is { StatementId: null, MadeFor: null, OtherAccount: Transaction.OutsideApp } && IsMovement(t);
+
+    /// <summary>
+    /// A transfer entered by hand between the outside and an account kept by hand (1,500 received on a savings book), and
+    /// the line of a statement for the same money whose other side nobody chose: one movement, not one to the outside
+    /// followed by one from it. A side chosen on the statement's line keeps them apart.
+    /// </summary>
+    private static List<(Transaction Out, Transaction In)> EnteredFromOutside(List<Transaction> all, List<Transaction> txs, HashSet<long> used)
+    {
+        var pairs = new List<(Transaction, Transaction)>();
+        var imported = all.Where(t => t.StatementId is not null).Select(t => t.AccountId).ToHashSet();
+        foreach (var t in all.Where(t => FromOutsideByHand(t) && !used.Contains(t.Id) && !imported.Contains(t.AccountId)).OrderBy(t => t.Date).ThenBy(t => t.Id))
+        {
+            var line = txs.Where(x => x.StatementId is not null && !used.Contains(x.Id) && x.AccountId != t.AccountId && x.Amount == -t.Amount && x.Currency == t.Currency
+                    && Days(x, t) <= Window && IsMovement(x) && !WithPeople(x.RawLabel))
+                .OrderBy(x => Days(x, t)).ThenBy(x => x.Id).FirstOrDefault();
+            if (line is null) continue;
+            used.Add(t.Id);
+            used.Add(line.Id);
+            pairs.Add(t.Amount < 0 ? (t, line) : (line, t));
+        }
+        return pairs;
+    }
+
+    /// <summary>
+    /// A bank can export two accounts in one file: a transfer between them is then two lines of one account of the app,
+    /// out and in, the same day, for the same amount and in the same words. One movement, inside that account.
+    /// </summary>
+    private static List<(Transaction Out, Transaction In)> InOneAccount(List<Transaction> txs, HashSet<long> used)
+    {
+        var pairs = new List<(Transaction, Transaction)>();
+        var left = txs.Where(t => t.StatementId is not null && !used.Contains(t.Id) && t.CategoryId == Categories.Transfers && !WithPeople(t.RawLabel)).ToList();
+        var received = left.Where(t => t.Amount > 0).OrderBy(t => t.Id).ToLookup(t => (t.AccountId, t.Date, t.Amount, t.Currency));
+        foreach (var o in left.Where(t => t.Amount < 0).OrderBy(t => t.Date).ThenBy(t => t.Id))
+        {
+            var i = received[(o.AccountId, o.Date, -o.Amount, o.Currency)].FirstOrDefault(x => !used.Contains(x.Id) && SameWords(o.RawLabel, x.RawLabel));
+            if (i is null) continue;
+            used.Add(o.Id);
+            used.Add(i.Id);
+            pairs.Add((o, i));
+        }
+        return pairs;
+    }
+
+    /// <summary>Words saying that money moves, and which way: the two lines of one transfer may differ by them.</summary>
+    private static readonly HashSet<string> WayWords = new(StringComparer.Ordinal)
+    {
+        "VIR", "VIREMENT", "VIRT", "VRT", "SEPA", "INST", "INSTANTANE", "INSTANT", "PERMANENT", "EMIS", "RECU", "VERS", "DE", "DU", "DEPUIS", "A", "AU", "EN", "FAVEUR",
+        "TRANSFER", "TRANSFERT", "TFR", "TRF", "TO", "FROM", "SENT", "RECEIVED", "DEBIT", "CREDIT", "IN", "OUT",
+    };
+
+    private static bool SameWords(string a, string b)
+    {
+        static HashSet<string> Named(string label) => [.. Words(Classification.Classifier.Normalize(label)).Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => !WayWords.Contains(w) && !w.Any(char.IsDigit))];
+        return Named(a).SetEquals(Named(b));
+    }
+
+    /// <summary>
+    /// A transfer entered by hand in an account whose statement already holds it (the same amount, up to
+    /// <see cref="ServiceWindow"/> days apart, on a day the statement covers) is that line: the line takes the account, the
+    /// name, the note and the tags given by hand, and the one entered goes, so the money leaves once. One for one. Run before
+    /// the halves are made. Gives, for each operation gone, the line it became.
+    /// </summary>
+    public static Dictionary<long, long> JoinByHand(Database db)
+    {
+        var all = db.AllTransactions();
+        var joined = new Dictionary<long, long>();
+        var entered = all.Where(t => t is { StatementId: null, MadeFor: null, Deferred: false } && IsMovement(t)).OrderBy(t => t.Date).ThenBy(t => t.Id).ToList();
+        if (entered.Count == 0) return joined;
+        var byId = all.ToDictionary(t => t.Id);
+        var amounts = entered.Select(t => (t.AccountId, t.Amount)).ToHashSet();
+        var lines = all.Where(t => t.StatementId is not null && !t.Deferred && amounts.Contains((t.AccountId, t.Amount))
+            && (IsMovement(t) || (t.CategorySource != ValueSource.User && !IsSpendingOrIncome(t)))).ToLookup(t => (t.AccountId, t.Amount));
+        var days = all.Where(t => t.StatementId is not null).GroupBy(t => t.StatementId!.Value).ToDictionary(g => g.Key, g => (From: g.Min(t => t.Date), To: g.Max(t => t.BookedDay)));
+        foreach (var s in db.Statements().Where(s => s.PeriodStart is not null && s.PeriodEnd is not null)) days[s.Id] = (s.PeriodStart!.Value, s.PeriodEnd!.Value);
+        var tags = db.TagIndex();
+        db.InTransaction(() =>
+        {
+            foreach (var t in entered)
+            {
+                var line = lines[(t.AccountId, t.Amount)]
+                    .Where(x => !joined.ContainsValue(x.Id) && Days(x, t) <= ServiceWindow && Covers(x) && Agrees(x))
+                    .OrderBy(x => Days(x, t)).ThenBy(x => x.Id).FirstOrDefault();
+                if (line is null) continue;
+                if (RealHalf(line) is null)
+                {
+                    // (Said to go outside: the line does already, until its other half is found.)
+                    if (t.OtherAccount != Transaction.OutsideApp) line.OtherAccount ??= t.OtherAccount;
+                    line.OtherAmount ??= t.OtherAmount;
+                    (line.CategoryId, line.CategorySource) = (t.CategoryId, ValueSource.User);
+                }
+                if (line.BrandSource != ValueSource.User && t.Brand != Classification.Classifier.OwnTransferBrand) (line.Brand, line.BrandSource) = (t.Brand, ValueSource.User);
+                if (line.Note.Length == 0) line.Note = t.Note;
+                line.Earned ??= t.Earned;
+                db.UpdateTransaction(line);
+                if (tags.Own(t.Id) is { Length: > 0 } own) db.SetOperationTags(line.Id, [.. tags.Own(line.Id), .. own]);
+                db.DeleteTransaction(t.Id);
+                joined[t.Id] = line.Id;
+
+                bool Covers(Transaction x) => days.TryGetValue(x.StatementId!.Value, out var d) && t.Date >= d.From && t.Date <= d.To;
+                // The side chosen on the line, or the account its other half was read in, is the one given by hand (or none was).
+                bool Agrees(Transaction x) => t.OtherAccount is not { } wanted || (x.OtherAccount is { } chosen ? chosen == wanted : RealHalf(x) is not { } half || half.AccountId == wanted);
+            }
+        });
+        return joined;
+
+        Transaction? RealHalf(Transaction x) => x.LinkedId is { } id && byId.GetValueOrDefault(id) is { StatementId: not null } half && half.AccountId != x.AccountId ? half : null;
     }
 
     private static int Days(Transaction a, Transaction b) => Math.Abs(a.Date.DayNumber - b.Date.DayNumber);

@@ -212,6 +212,16 @@ public static class Movements
         return list;
     }
 
+    /// <summary>
+    /// The operations without the arrivals whose departure is listed too: a list of operations shows a transfer once, as
+    /// the money that left.
+    /// </summary>
+    public static List<TransactionView> Once(IReadOnlyList<TransactionView> operations)
+    {
+        var left = operations.Where(t => t.Amount < 0 && t.LinkedId is not null).Select(t => t.Id).ToHashSet();
+        return [.. operations.Where(t => !(t.Amount > 0 && t.LinkedId is { } other && left.Contains(other)))];
+    }
+
     public static List<Flow> Flows(IEnumerable<MovementView> movements) => movements
         .GroupBy(m => (m.FromAccount, m.ToAccount, m.From, m.To, m.FromOutside, m.ToOutside))
         .Select(g => new Flow(g.Key.From, g.Key.To, g.Sum(m => m.Amount), g.Key.FromOutside, g.Key.ToOutside, g.Count()))

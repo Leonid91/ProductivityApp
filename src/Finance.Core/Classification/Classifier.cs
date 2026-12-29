@@ -119,7 +119,7 @@ public sealed class Classifier
         {
             // France has no credit cards: the one monthly debit of a deferred-debit card.
             Movement.CardPayment => _system == BankingSystem.France ? "Deferred debit card" : "Credit card payment",
-            Movement.AccountTransfer => "Transfer between accounts",
+            Movement.AccountTransfer => OwnTransferBrand,
             Movement.BillPayment => "Bill payment",
             Movement.MoneyTransfer when key is "" or "VIREMENT" or "VIR" or "TRANSFER" or "TRANSFERT" or "E TRANSFER" or "ETRANSFER" || key.Contains("EMAIL MONEY", StringComparison.Ordinal)
                 => _system == BankingSystem.France ? "Bank transfer" : "Interac e-Transfer",
@@ -251,6 +251,9 @@ public sealed class Classifier
     ];
 
     /// <summary>What a deferred debit card takes from the account once a month: "DEBIT DIFFERE N° ...1234".</summary>
+    /// <summary>The name of a transfer that nothing names.</summary>
+    public const string OwnTransferBrand = "Transfer between accounts";
+
     public static bool IsDeferredDebit(string rawLabel) => MovementOf(" " + Normalize(rawLabel) + " ", "", BankingSystem.France) == Movement.CardPayment;
 
     public static Movement MovementOf(string padded, string bankCategory, BankingSystem system)

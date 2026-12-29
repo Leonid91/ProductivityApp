@@ -114,9 +114,15 @@ public sealed class TransactionService(Database db)
         t.AccountId = input.AccountId is { } id && db.Accounts().Any(a => a.Id == id) ? id : throw new ArgumentException("Choose the account of the operation.");
         t.Currency = db.Accounts().First(a => a.Id == t.AccountId).Currency;
         t.Id = db.AddTransaction(t);
-        // The other half of a transfer: found in the other account, or made there.
-        if (Categories.IsTransfer(t.CategoryId)) ReapplyRules();
-        return SummaryService.View(db.GetTransaction(t.Id)!, db.TagIndex());
+        var stored = t.Id;
+        if (Categories.IsTransfer(t.CategoryId))
+        {
+            // Already a line of the account's statement: that line is the transfer.
+            stored = TransferMatcher.JoinByHand(db).GetValueOrDefault(t.Id, t.Id);
+            // The other half of a transfer: found in the other account, or made there.
+            ReapplyRules();
+        }
+        return SummaryService.View(db.GetTransaction(stored)!, db.TagIndex());
     }
 
     /// <summary>
@@ -217,6 +223,10 @@ public sealed class TransactionService(Database db)
     {
         var t = Find(id);
         if (t.Id != id && input.Ends is null) input = FromHalf(db.GetTransaction(id)!, t, input);
+        // A transfer inside one account (see TransferMatcher.InOneAccount): its two lines are one transfer.
+        var twin = t is { LinkedId: { } l, StatementId: not null } && db.GetTransaction(l) is { } o && o.AccountId == t.AccountId ? o : null;
+        // Given another account it comes from, it is the line received that is kept as the transfer.
+        if (twin is not null && input.Ends is { } ends && ends.To == t.AccountId == t.Amount < 0) (t, twin) = (twin, null);
         id = t.Id;
         var brandChanged = input.Brand.Trim() != t.Brand;
         var categoryChanged = input.CategoryId != t.CategoryId;
@@ -228,6 +238,11 @@ public sealed class TransactionService(Database db)
         if (categoryChanged) t.CategorySource = ValueSource.User;
         if (input.AccountId is { } a && db.Accounts().Any(x => x.Id == a)) t.AccountId = a;
         db.UpdateTransaction(t);
+        if (twin is not null && input.Ends is null && Categories.IsTransfer(t.CategoryId))
+        {
+            (twin.Date, twin.Amount) = (t.Date, -t.Amount);
+            db.UpdateTransaction(twin);
+        }
         if (brandChanged || categoryChanged)
         {
             db.InTransaction(() =>
@@ -237,6 +252,7 @@ public sealed class TransactionService(Database db)
             });
         }
         // A transfer whose day, amount or accounts changed has its other half found (or made) again.
+        if (Categories.IsTransfer(t.CategoryId)) id = TransferMatcher.JoinByHand(db).GetValueOrDefault(id, id);
         if (brandChanged || categoryChanged || Categories.IsTransfer(t.CategoryId) || t.LinkedId is not null) ReapplyRules();
         return SummaryService.View(db.GetTransaction(id)!, db.TagIndex());
     }
@@ -409,6 +425,7 @@ public sealed class TransactionService(Database db)
     {
         DateCardPurchases();
         DeferredCards.Mark(db);
+        TransferMatcher.JoinByHand(db);
         TransferMatcher.MakeHalves(db, Convert);
         var before = db.AllTransactions().ToDictionary(t => t.Id, t => (t.Brand, t.BrandSource, t.CategoryId, t.CategorySource));
         var classifiers = new Dictionary<BankingSystem, Classifier>();

@@ -2145,3 +2145,27 @@ real app with `tools/e2e/perf.mjs`.
 - Unit 5844/5844. Integration 1520/1522, 2 skipped. Page 67/67. 0 compiler warnings.
 - End-to-end: 280/280 (WebView2). A first run stopped after 232 checks: WebView2's own processes crashed; not seen again.
 - Not run on a real Mac or Linux computer.
+
+## December 29th, 2026 - Each transfer shown once - Commit 76
+
+### Fixed
+- A transfer is one line everywhere: tables, "With the other operations", calendar and PDF report. It was two lines when:
+  - the file of one account holds both sides of it, the money out and the same money in, the same day;
+  - it was added by hand and the statement of the account holds it too: the two become one, with the name and note given;
+  - the money received was entered by hand as coming from outside: it is the other side of the statement's line;
+  - both of its accounts are listed together, or shown on the same day of the calendar.
+- The balance of an account no longer counts a transfer twice when it was added by hand over the statement's line.
+- Existing data is put right at the next start.
+
+### Changed
+- Analytics and PDF report: the pies of the deferred expenses come right after the other pies, before the bars and lines.
+  They are shown only for banks with a deferred debit card.
+
+### Checked
+- A year of real operations with a deferred card: no transfer shown twice, whether its savings accounts are chosen on the
+  lines or its transfers added by hand; income, expenses and the balance of the current account unchanged. The same transfer
+  is in one place only with each of the four choices of Settings > Statements.
+- Real North American accounts: movements, income and expenses the same as before, line for line; no deferred expenses shown.
+- Unit 5844/5844. Integration 1564/1566, 2 skipped. Page 67/67. 0 compiler warnings.
+- End-to-end: 280/280 (WebView2). Deferred expenses 14/14. Transfers 18/18. Possible duplicates 16/16.
+- Not run on a real Mac or Linux computer.

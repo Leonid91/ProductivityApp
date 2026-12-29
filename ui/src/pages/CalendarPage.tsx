@@ -213,7 +213,9 @@ export function CalendarPage() {
   const headClass = useCallback((dow: number) => (weekend.has(dow === 0 ? 7 : dow) ? 'weekend-head' : ''), [weekend])
   const dayHolidays = merged.filter((h) => h.day === day)
 
-  const dayTx = summary?.transactions.filter((t) => t.date === day && (t.deferred || !hidden(t.categoryId))) ?? []
+  // A transfer between two accounts is there once, on the day the money left.
+  const arrival = (t: TransactionView) => t.amount > 0 && t.linkedId != null && category(t.categoryId).kind === 'transfer'
+  const dayTx = summary?.transactions.filter((t) => t.date === day && (t.deferred || !hidden(t.categoryId)) && !arrival(t)) ?? []
   const brands = useMemo(() => [...new Set(summary?.transactions.map((t) => t.brand) ?? [])], [summary])
 
   // Nothing is drawn before the first month is loaded: the page appears once, with that month and what it holds.

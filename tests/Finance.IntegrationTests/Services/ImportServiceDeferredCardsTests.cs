@@ -46,6 +46,27 @@ public sealed class ImportServiceDeferredCardsTests : IDisposable
     }
 
     [Fact]
+    public async Task Commit_SameExportInANorthAmericanBank_HasNoDeferredExpenses()
+    {
+        await _store.ImportAtAsync(_store.AddBank("Northwind Bank", BankingSystem.NorthAmerica, "CAD", "Canada"), "operations.csv", Bank.Csv(), "CAD", accountName: "Current");
+
+        var year = _store.Summarize(new(2026, 1, 1), new(2026, 12, 31), currency: "CAD");
+
+        Assert.Equal((0m, true, 0), (year.DeferredExpenses, year.Deferred is null, year.Transactions.Count(t => t.Deferred)));
+    }
+
+    [Fact]
+    public async Task Report_FrenchAndNorthAmericanBanks_OnlyTheFrenchOneHasDeferredCharts()
+    {
+        await ImportedAsync();
+        await _store.ImportAtAsync(_store.AddBank("Northwind Bank", BankingSystem.NorthAmerica, "EUR", "Canada"), "operations.ods", Bank.OpenDocument(), "EUR", accountName: "Chequing");
+
+        var report = _store.Summaries.Report(new(2026, 1, 1), new(2026, 12, 31), Granularity.Year, "EUR", new ExchangeRates(_store.Db));
+
+        Assert.Equal(["Caisse d'Epargne"], report.Banks.Where(b => b.Summary.Deferred is not null).Select(b => b.Name));
+    }
+
+    [Fact]
     public async Task Commit_ExportWithTheDebits_MakesItACurrentAccountWithADeferredCard()
     {
         var account = await ImportedAsync();

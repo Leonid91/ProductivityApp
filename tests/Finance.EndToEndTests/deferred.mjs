@@ -112,6 +112,8 @@ try {
   const drawn = await charts()
   check('analytics: the purchases by category and by brand', /Health 31[.,]40/.test(drawn.categories) && /Pharmacie 31[.,]40/.test(drawn.brands) && /Total 53[.,]60/.test(drawn.brands), JSON.stringify(drawn))
   check('analytics: day by day, in the bars and the lines', drawn.lines && drawn.bars)
+  const order = await p.eval(`[...document.querySelectorAll('section')[1].querySelectorAll('[data-pie], [data-bars]')].map((e) => e.dataset.pie ?? 'bars')`)
+  check('analytics: their pies right after the other pies, before the bars', order.at(-1) === 'bars' && order.slice(order.indexOf('Deferred expenses per category'), -1).every((t) => t.startsWith('Deferred')) && order.indexOf('Deferred expenses per category') > order.indexOf('Income'), order.join(' > '))
   check('analytics: none of them in the expenses', /Total 269[.,]99/.test(drawn.expenses) && !drawn.expenses.includes('Health'), drawn.expenses)
   await p.eval(`document.querySelectorAll('section')[1].querySelector('[data-bars]').scrollIntoView({ block: 'start' })`)
   await sleep(900)

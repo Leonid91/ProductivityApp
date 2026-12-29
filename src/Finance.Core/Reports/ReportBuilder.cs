@@ -247,7 +247,7 @@ public static class ReportBuilder
         var income = counted.Where(t => t.Amount > 0 && !IsMove(t))
             .Concat(counted.Where(t => IsMove(t) && t.Earned is > 0).Select(t => t with { Amount = t.Earned!.Value, Brand = t.Brand + " (earned part)" }))
             .OrderBy(t => t.Date).ToList();
-        var main = counted.Where(t => t.Recurring is null && !(t.Amount > 0 && !IsMove(t)) && (o.Transfers == "inline" || !IsMove(t))).ToList();
+        var main = Movements.Once(counted).Where(t => t.Recurring is null && !(t.Amount > 0 && !IsMove(t)) && (o.Transfers == "inline" || !IsMove(t))).ToList();
         var recurringOut = counted.Where(t => t.Recurring is not null && t.Amount < 0).ToList();
         col.Item().ShowEntire().Column(t =>
         {
@@ -284,16 +284,21 @@ public static class ReportBuilder
         Pie(col, "Recurring payments & subscriptions", o.PieShowAll ? s.RecurringExpensePie : SummaryService.FoldPie(s.RecurringExpensePie), s.Currency, "No recurring payments in this period.");
         Pie(col, "Income", o.PieShowAll ? s.IncomePie : SummaryService.FoldPie(s.IncomePie), s.Currency, "No income in this period.");
         Pie(col, "Tags", o.PieShowAll ? s.TagPie : SummaryService.FoldPie(s.TagPie), s.Currency, "No tagged expenses in this period.");
+        // What was bought with a deferred debit card, in the same pies after them: detail only, its debit is in the ones above.
+        if (s.Deferred is { } later) DeferredPies(col, later, s.Currency, o);
         col.Item().ShowEntire().Element(c => SeriesBlock(c, s));
         col.Item().ShowEntire().Element(c => LinesBlock(c, s, operations, byCategory, o.TopLevelCategories));
-        if (s.Deferred is not { } later) return;
-        // What was bought with a deferred debit card, in the same charts: detail only, its debit is in the ones above.
-        var laterCategories = o.TopLevelCategories ? later.ByTopCategory : later.ByCategory;
-        Pie(col, "Deferred expenses per category", o.PieShowAll ? laterCategories : SummaryService.FoldPie(laterCategories), s.Currency);
-        Pie(col, "Deferred expenses per brand", o.BrandPieShowAll ? later.ByBrand : SummaryService.FoldPie(later.ByBrand), s.Currency);
-        Pie(col, "Deferred recurring payments & subscriptions", o.PieShowAll ? later.RecurringPie : SummaryService.FoldPie(later.RecurringPie), s.Currency, "No recurring payments in this period.");
-        Pie(col, "Deferred expenses per tag", o.PieShowAll ? later.TagPie : SummaryService.FoldPie(later.TagPie), s.Currency, "No tagged expenses in this period.");
-        col.Item().ShowEntire().Element(c => LinesBlock(c, s, operations, laterCategories, o.TopLevelCategories, deferred: true));
+        if (s.Deferred is not null)
+            col.Item().ShowEntire().Element(c => LinesBlock(c, s, operations, o.TopLevelCategories ? s.Deferred.ByTopCategory : s.Deferred.ByCategory, o.TopLevelCategories, deferred: true));
+    }
+
+    private static void DeferredPies(ColumnDescriptor col, DeferredSpending later, string currency, Options o)
+    {
+        var categories = o.TopLevelCategories ? later.ByTopCategory : later.ByCategory;
+        Pie(col, "Deferred expenses per category", o.PieShowAll ? categories : SummaryService.FoldPie(categories), currency);
+        Pie(col, "Deferred expenses per brand", o.BrandPieShowAll ? later.ByBrand : SummaryService.FoldPie(later.ByBrand), currency);
+        Pie(col, "Deferred recurring payments & subscriptions", o.PieShowAll ? later.RecurringPie : SummaryService.FoldPie(later.RecurringPie), currency, "No recurring payments in this period.");
+        Pie(col, "Deferred expenses per tag", o.PieShowAll ? later.TagPie : SummaryService.FoldPie(later.TagPie), currency, "No tagged expenses in this period.");
     }
 
     /// <summary>

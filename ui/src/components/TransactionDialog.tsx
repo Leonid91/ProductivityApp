@@ -133,7 +133,9 @@ export function TransactionDialog({ open, tx: opened, brands, defaultDate, onClo
   const receivedValue = typed(receivedText)
 
   const value = typed(amount)
-  const endsChosen = from !== undefined && to !== undefined && (from !== null || to !== null) && from !== to
+  // A transfer inside one account of the app (a file holding two of them), left as it is.
+  const within = transfer !== null && typeof from === 'number' && from === to && transfer.from === from && transfer.to === to
+  const endsChosen = within || (from !== undefined && to !== undefined && (from !== null || to !== null) && from !== to)
   const valid = !loading && date?.isValid() && Number.isFinite(value) && value > 0 && brand.trim().length > 0
     && (isTransfer ? endsChosen && (!across || (Number.isFinite(receivedValue) && receivedValue > 0)) : accountId !== '')
 
@@ -170,13 +172,13 @@ export function TransactionDialog({ open, tx: opened, brands, defaultDate, onClo
     if (!valid || !date) return
     const input = {
       date: date.format('YYYY-MM-DD'),
-      amount: isTransfer ? cents(value) : signed,
+      amount: within ? cents(value) * Math.sign(tx?.amount ?? -1) : isTransfer ? cents(value) : signed,
       brand: brand.trim(),
       categoryId,
       accountId: own,
       note: note.trim() || null,
       earned: canEarn && earnedValue ? cents(earnedValue) : null,
-      ...(isTransfer ? { ends: { from: from ?? null, to: to ?? null, received: across ? cents(receivedValue) : null } } : {}),
+      ...(isTransfer && !within ? { ends: { from: from ?? null, to: to ?? null, received: across ? cents(receivedValue) : null } } : {}),
     }
     // A new category: for this operation only, or for the whole brand (the person decides).
     let allOfBrand = true
