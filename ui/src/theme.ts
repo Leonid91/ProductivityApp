@@ -11,14 +11,15 @@ declare module '@mui/material/styles' {
   interface Palette {
     surface: { base: string; raised: string; sunken: string; hover: string }
     chart: { series: string[]; other: string; grid: string; axis: string }
-    money: { positive: string; negative: string; zero: string; expenseSoft: string; incomeSoft: string; positiveStrong: string; negativeStrong: string }
+    /** deferred: bought with a deferred debit card, in yellow. */
+    money: { positive: string; negative: string; zero: string; deferred: string; deferredSoft: string; expenseSoft: string; incomeSoft: string; positiveStrong: string; negativeStrong: string }
     /** Money going to or coming from outside the imported accounts. */
     outside: string
   }
   interface PaletteOptions {
     surface?: { base: string; raised: string; sunken: string; hover: string }
     chart?: { series: string[]; other: string; grid: string; axis: string }
-    money?: { positive: string; negative: string; zero: string; expenseSoft: string; incomeSoft: string; positiveStrong: string; negativeStrong: string }
+    money?: { positive: string; negative: string; zero: string; deferred: string; deferredSoft: string; expenseSoft: string; incomeSoft: string; positiveStrong: string; negativeStrong: string }
     outside?: string
   }
 }
@@ -53,8 +54,8 @@ export function makeTheme(mode: 'light' | 'dark'): Theme {
       },
       // Summary boxes: expenses faintly red, earnings faintly green, the balance more strongly in the colour of its sign.
       money: dark
-        ? { positive: '#4cc26a', negative: '#ef6b6b', zero: text.primary, expenseSoft: 'rgba(239,107,107,.07)', incomeSoft: 'rgba(76,194,106,.07)', positiveStrong: 'rgba(76,194,106,.2)', negativeStrong: 'rgba(239,107,107,.2)' }
-        : { positive: '#006300', negative: '#d03b3b', zero: '#000000', expenseSoft: '#fcf3f2', incomeSoft: '#f1f8f1', positiveStrong: '#d5ead5', negativeStrong: '#f6d9d6' },
+        ? { positive: '#4cc26a', negative: '#ef6b6b', zero: text.primary, deferred: '#f5cd3d', deferredSoft: 'rgba(245,205,61,.13)', expenseSoft: 'rgba(239,107,107,.07)', incomeSoft: 'rgba(76,194,106,.07)', positiveStrong: 'rgba(76,194,106,.2)', negativeStrong: 'rgba(239,107,107,.2)' }
+        : { positive: '#006300', negative: '#d03b3b', zero: '#000000', deferred: '#8f6a00', deferredSoft: '#fff3c2', expenseSoft: '#fcf3f2', incomeSoft: '#f1f8f1', positiveStrong: '#d5ead5', negativeStrong: '#f6d9d6' },
       outside: dark ? '#e8834f' : '#c4551f',
     },
     shape: { borderRadius: 12 },

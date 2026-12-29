@@ -76,6 +76,8 @@ public static class MoneyHeld
     public static MoneyHeldReport Compute(IReadOnlyList<Account> accounts, IReadOnlyList<StatementRecord> statements, IReadOnlyList<Transaction> operations,
         string currency, DateOnly today, TransferMatcher.Converter convert)
     {
+        // A deferred purchase takes nothing from the account: the card's debit of the month does.
+        operations = [.. operations.Where(t => !t.Deferred)];
         var byAccount = operations.GroupBy(t => t.AccountId).ToDictionary(g => g.Key, g => g.OrderBy(t => t.BookedDay).ToList());
         var statementsOf = statements.GroupBy(s => s.AccountId).ToDictionary(g => g.Key, g => g.ToList());
         var held = new List<HeldAccount>();

@@ -37,12 +37,14 @@ export function LazyTooltip({ children, enterDelay = 100, ...props }: Omit<Toolt
   )
 }
 
-export function Money({ value, currency, sign, style, muted }: { value: number; currency: string; sign?: boolean; style?: CSSProperties; muted?: boolean }) {
+export function Money({ value, currency, sign, style, muted, deferred }: { value: number; currency: string; sign?: boolean; style?: CSSProperties; muted?: boolean; /** Bought with a deferred debit card. */ deferred?: boolean }) {
   useAmountsHidden()
   const theme = useTheme()
-  const color = muted ? theme.palette.text.secondary : value > 0 && sign ? theme.palette.money.positive : theme.palette.text.primary
+  const color = deferred ? theme.palette.money.deferred : muted ? theme.palette.text.secondary : value > 0 && sign ? theme.palette.money.positive : theme.palette.text.primary
+  // On its yellow, the figure still under the others of its column.
+  const tint = deferred ? { backgroundColor: theme.palette.money.deferredSoft, borderRadius: 8, padding: '2px 7px', marginRight: -7 } : null
   return (
-    <span className="tnum p-money" style={{ color, ...style }}>
+    <span className="tnum p-money" style={{ ...tint, color, ...style }}>
       {money(value, currency, { sign })}
     </span>
   )

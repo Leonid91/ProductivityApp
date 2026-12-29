@@ -2090,3 +2090,38 @@ real app with `tools/e2e/perf.mjs`.
 - Unit 5782/5782. Integration 1474/1474, 2 skipped. Page 67/67. 0 compiler warnings.
 - End-to-end: 280/280 (WebView2).
 - Not run on a real Mac or Linux computer.
+
+## December 29th, 2026 - Deferred debit cards: purchases shown, not counted - Commit 74
+
+### Added
+- Deferred expense: a purchase made with a deferred debit card when the account also holds the debit of the month that pays
+  it ("DEBIT DIFFERE N° ...1111", one per card). It is for information, in none of the totals, charts, recurring payments
+  or transfers; the debit is the expense, in the month it is made.
+- Yellow for them, light and dark: on the calendar (days and list of the day), in the tables, in the import and in the PDF
+  report. Deferred expenses has its total beside Expenses on the calendar and in Statements, and its own table there.
+- Purchases whose debit is still to come are deferred too: their debit day is after the end of the file, 5 days or more
+  after one of them.
+- Caisse d'Epargne exports with "Type operation" and "Date de valeur" (CSV, Excel, OpenDocument): the kind of each line and
+  the day its card is debited are read. A file read again gives that day to purchases already in the app without it.
+- tests/Finance.EndToEndTests/deferred.mjs: this check, through the app off-screen.
+
+### Changed
+- The monthly debit of a card is never a recurring payment, whatever its amounts.
+- Data file version 22: a column says which operations are deferred.
+
+### Fixed
+- An account with both the purchases and the debits counted the money twice, on the day and the month after.
+- "CARTE X1234 DEBIT DIFFERE" (Fortuneo) was read as a purchase in a shop named Differe: it is the debit of the card.
+- The debit of a French card was left out of the expenses when a credit card of the other banking system covered its day.
+- transfers.mjs looked at the days 1 to 28 only and failed at the end of a month.
+
+### Kept
+- A statement that lists the purchases without the debit counts each of them on its own day, as before.
+
+### Checked
+- Deferred expenses through the app off-screen (deferred.mjs): 10/10. Possible duplicates: 16/16. Transfers: 18/18.
+- A year of real operations with two deferred cards: every month's income, expenses and deferred total equal to sums made
+  apart from the app, to the cent.
+- Unit 5836/5836. Integration 1510/1510, 2 skipped. Page 67/67. 0 compiler warnings.
+- End-to-end: 280/280 (WebView2).
+- Not run on a real Mac or Linux computer.

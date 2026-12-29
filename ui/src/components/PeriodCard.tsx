@@ -5,6 +5,7 @@ import ChevronRight from '@mui/icons-material/ChevronRightRounded'
 import ReceiptLong from '@mui/icons-material/ReceiptLongRounded'
 import SwapHoriz from '@mui/icons-material/SwapHorizRounded'
 import EventRepeat from '@mui/icons-material/EventRepeatRounded'
+import CreditScore from '@mui/icons-material/CreditScoreRounded'
 import Payments from '@mui/icons-material/PaymentsRounded'
 import AccountBalance from '@mui/icons-material/AccountBalanceOutlined'
 import Public from '@mui/icons-material/PublicRounded'
@@ -60,7 +61,8 @@ const rate = (v: number) => numberText(v.toLocaleString('en-CA', { maximumFracti
 
 /**
  * The summary of a bank, or of every bank together: what came in, what went out and the balance; under the balance,
- * the expenses as a share of the earnings (above 100% more was spent than earned).
+ * the expenses as a share of the earnings (above 100% more was spent than earned). Under the expenses, what was bought
+ * with a deferred debit card, when there is any: in none of the other figures.
  */
 function Totals({ summary, currency }: { summary: PeriodSummary; currency: string }) {
   useAmountsHidden()
@@ -77,6 +79,9 @@ function Totals({ summary, currency }: { summary: PeriodSummary; currency: strin
       <Stat label="Earnings" value={money(summary.earnings, currency)} bg={m.incomeSoft} />
       <Stat label="Expenses" value={money(summary.expenses, currency)} bg={m.expenseSoft} />
       <Stat label="Balance" value={money(summary.balance, currency, { sign: true })} color={balanceColor} bg={balanceBg} />
+      {summary.deferredExpenses !== 0 && (
+        <Stat label="Deferred expenses" value={money(summary.deferredExpenses, currency)} color={m.deferred} bg={m.deferredSoft} className="p-deferred" />
+      )}
       <Stat label="Expenses / earnings" value={percent(summary.expensesShare)} bg={ratioBg} className="p-ratio" data-ratio />
     </div>
   )
@@ -96,8 +101,8 @@ function FoldButton({ open, name, onToggle }: { open: boolean; name: string; onT
  * A table under its own heading: folded or unfolded from it (its title stays selectable), how many operations it
  * holds, and the total of the period on the right.
  */
-function Section({ icon, title, count, total, note, children, id, tint, foldKey, byDefault = true, boxed = false }: {
-  icon: ReactNode; title: string; count: number; total?: string; note?: string; children: ReactNode; id: string; tint?: string
+function Section({ icon, title, count, total, totalColor, note, children, id, tint, foldKey, byDefault = true, boxed = false }: {
+  icon: ReactNode; title: string; count: number; total?: string; totalColor?: string; note?: string; children: ReactNode; id: string; tint?: string
   foldKey: string; byDefault?: boolean; boxed?: boolean
 }) {
   const [open, setOpen] = useFold(foldKey, byDefault)
@@ -109,8 +114,8 @@ function Section({ icon, title, count, total, note, children, id, tint, foldKey,
         <h6 className="p-h6">{title}</h6>
         <p data-section-count className="p-body2 tnum p-section-count">{plural(count, 'operation')}</p>
         <span style={{ flex: 1 }} />
-        {/* The total on a faint tint: red for payments, green for income. */}
-        {total && <p data-section-total className="p-body1 tnum p-section-total" style={{ backgroundColor: tint }}>{total}</p>}
+        {/* The total on a faint tint: red for payments, green for income, yellow for deferred purchases. */}
+        {total && <p data-section-total className="p-body1 tnum p-section-total" style={{ backgroundColor: tint, color: totalColor }}>{total}</p>}
         {note && <p className="p-body2 tnum">{note}</p>}
       </div>
       {open && children}
@@ -175,6 +180,8 @@ const NO_OPERATIONS: TransactionView[] = []
 interface Split {
   all: TransactionView[]; mode: string; category: (id: string) => Category
   main: TransactionView[]; recurringOut: TransactionView[]; incomeOnly: TransactionView[]; earned: TransactionView[]; income: TransactionView[]
+  /** The purchases of a deferred debit card, in their own table only. */
+  deferred: TransactionView[]
 }
 
 /**
@@ -190,11 +197,14 @@ function splitOperations(all: TransactionView[], mode: string, category: (id: st
   const grown = before !== null && before.mode === mode && before.category === category && k > 0
     && all[k] === before.all[0] && all[all.length - 1] === before.all[before.all.length - 1]
   const part = grown ? all.slice(0, k) : all
-  let main = part.filter((t) => t.recurring == null && !isIncome(t) && (mode === 'inline' || !isMove(t)))
-  let recurringOut = part.filter((t) => t.recurring != null && t.amount < 0)
-  let incomeOnly = part.filter(isIncome)
-  let earned = part.filter((t) => isMove(t) && (t.earned ?? 0) > 0).map((t) => ({ ...t, amount: t.earned ?? 0, brand: `${t.brand} (earned part)` }))
+  const counted = part.filter((t) => !t.deferred)
+  let deferred = part.filter((t) => t.deferred)
+  let main = counted.filter((t) => t.recurring == null && !isIncome(t) && (mode === 'inline' || !isMove(t)))
+  let recurringOut = counted.filter((t) => t.recurring != null && t.amount < 0)
+  let incomeOnly = counted.filter(isIncome)
+  let earned = counted.filter((t) => isMove(t) && (t.earned ?? 0) > 0).map((t) => ({ ...t, amount: t.earned ?? 0, brand: `${t.brand} (earned part)` }))
   if (grown) {
+    deferred = deferred.concat(before.deferred)
     main = main.concat(before.main)
     recurringOut = recurringOut.concat(before.recurringOut)
     incomeOnly = incomeOnly.concat(before.incomeOnly)
@@ -211,7 +221,7 @@ function splitOperations(all: TransactionView[], mode: string, category: (id: st
     if (j >= earned.length || (i < incomeOnly.length && incomeOnly[i].date <= earned[j].date)) income.push(incomeOnly[i++])
     else income.push(earned[j++])
   }
-  return { all, mode, category, main, recurringOut, incomeOnly, earned, income }
+  return { all, mode, category, main, recurringOut, incomeOnly, earned, income, deferred }
 }
 const folds = new WeakMap<PeriodSummary['byCategory'], PeriodSummary['byCategory']>()
 
@@ -299,12 +309,12 @@ const Body = memo(function Body({ summary, view, keep, currency, granularity, on
   // The tables (statements) or the rows of charts (analytics) appear one at a time, paced to the screen (see pace),
   // after the lines of the one above them.
   const end = useRef<HTMLDivElement>(null)
-  const step = useStepper(view === 'statements' ? 5 : 6, `${view}:${summary.from}:${summary.to}`, end)
+  const step = useStepper(6, `${view}:${summary.from}:${summary.to}`, end)
   // (Only the tables of a bank need its operations split, once the first of them appears: every bank together has none.)
   const last = useRef<Split | null>(null)
   const splitting = tables && view === 'statements' && step > 1
-  const { main, recurringOut, income } = useMemo(() => {
-    if (!splitting) return { main: NO_OPERATIONS, recurringOut: NO_OPERATIONS, income: NO_OPERATIONS }
+  const { main, recurringOut, income, deferred } = useMemo(() => {
+    if (!splitting) return { main: NO_OPERATIONS, recurringOut: NO_OPERATIONS, income: NO_OPERATIONS, deferred: NO_OPERATIONS }
     const split = splitOperations(summary.transactions, mode, category, last.current)
     last.current = split
     return split
@@ -349,14 +359,20 @@ const Body = memo(function Body({ summary, view, keep, currency, granularity, on
               </div>
             </Section>
           )}
-          {step > 3 && income.length > 0 && (
+          {step > 3 && deferred.length > 0 && (
+            <Section id="deferred" foldKey={`t:${keep}:deferred`} tint={theme.palette.money.deferredSoft} icon={<Glyph icon={CreditScore} />} title="Deferred expenses" count={deferred.length}
+              total={`${money(summary.deferredExpenses, currency)} ${per}`} totalColor={theme.palette.money.deferred}>
+              <TransactionTable keep={keep + ':deferred'} transactions={deferred} currency={currency} paged onEdit={onEdit} noun="deferred expense" />
+            </Section>
+          )}
+          {step > 4 && income.length > 0 && (
             <Section id="income" foldKey={`t:${keep}:income`} tint={theme.palette.money.incomeSoft} icon={<Glyph icon={Payments} />} title="Income" count={income.length}
               total={`${money(summary.earnings, currency)} ${per}`} note={monthly(summary.earnings)}>
               <TransactionTable keep={keep + ':income'} transactions={income} currency={currency} paged onEdit={editOriginal} frequency noun="income operation" />
             </Section>
           )}
 
-          {step > 4 && (mode === 'table' || mode === 'separate') && summary.movements.length > 0 && (
+          {step > 5 && (mode === 'table' || mode === 'separate') && summary.movements.length > 0 && (
             // In its own table, unfolded or (the setting's "folded table") folded at first, on a sunken box.
             <Section id="movements" foldKey={`t:${keep}:movements`} byDefault={mode === 'table'} boxed={mode === 'separate'} icon={<Glyph icon={SwapHoriz} />}
               title="Transfers, card payments & investments" count={summary.movements.length}>

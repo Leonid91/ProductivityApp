@@ -90,15 +90,18 @@ public static class ExportFormatsGenerator
     }
 
     /// <summary>The operations table as an OpenDocument spreadsheet or text document; its numbers are money in <paramref name="currency"/> when given.</summary>
-    public static byte[] OpenDocument(bool text, string? currency = null)
+    public static byte[] OpenDocument(bool text, string? currency = null) => OpenDocument(Cells(), text, currency);
+
+    /// <summary>A table of any layout as an OpenDocument document: its days ("2026-03-05") and numbers are typed cells.</summary>
+    public static byte[] OpenDocument(IEnumerable<string[]> cells, bool text = false, string? currency = null)
     {
         var table = new StringBuilder("<table:table table:name=\"Activity\">");
-        foreach (var row in Cells())
+        foreach (var row in cells)
         {
             table.Append("<table:table-row>");
             foreach (var c in row)
             {
-                if (decimal.TryParse(c.Replace(",", ""), NumberStyles.Number, CultureInfo.InvariantCulture, out var v) && !c.Contains('-'))
+                if (decimal.TryParse(c.Replace(",", ""), NumberStyles.Number, CultureInfo.InvariantCulture, out var v))
                 {
                     var value = v.ToString(CultureInfo.InvariantCulture);
                     table.Append(currency is null

@@ -16,6 +16,9 @@ public static class Palette
     /// <summary>Money going to or coming from outside the imported accounts.</summary>
     public const string OutsideInk = "#c4551f";
     public const string OutsideSoft = "#fdf1ea";
+    /// <summary>What was bought with a deferred debit card.</summary>
+    public const string Deferred = "#8f6a00";
+    public const string DeferredSoft = "#fff3c2";
     public const string NegativeSoft = "#fcf3f2";
     public const string PositiveSoft = "#f1f8f1";
     public const string NegativeStrong = "#f6d9d6";

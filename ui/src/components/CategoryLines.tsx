@@ -48,7 +48,7 @@ export const CategoryLines = memo(function CategoryLines({ keep, from, to, trans
     for (let depth = 0; c.parentId && depth < 64; depth++) c = category(c.parentId)
     return c.id
   }, [topLevel, category])
-  const expenses = useMemo(() => transactions.filter((t) => t.amount < 0 && category(t.categoryId).kind !== 'transfer')
+  const expenses = useMemo(() => transactions.filter((t) => t.amount < 0 && !t.deferred && category(t.categoryId).kind !== 'transfer')
     .map((t) => ({ date: t.date, spent: -t.amount, line: groupOf(t.categoryId) })), [transactions, category, groupOf])
   const { unit, points: axis, total, selectedTotal, lines: byCategory } = useMemo(() => categoryLines(expenses, from, to, shown.categories), [expenses, from, to, shown.categories])
 

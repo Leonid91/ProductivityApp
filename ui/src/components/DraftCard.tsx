@@ -148,7 +148,7 @@ const DuplicateLines = memo(function DuplicateLines({ rows: all, edits, currency
                   </Typography>
                 </TableCell>
                 <TableCell sx={{ maxWidth: 180 }}><Typography variant="body2" color="text.secondary" noWrap title={r.same!.fileName ?? undefined}>{r.same!.fileName ?? 'Entered by hand'}</Typography></TableCell>
-                <TableCell align="right"><Money value={r.amount} currency={currency} sign /></TableCell>
+                <TableCell align="right"><Money value={r.amount} currency={currency} sign deferred={r.deferred} /></TableCell>
                 <TableCell align="right">{decision(isIncluded(r, edits.get(r.index)), [r])}</TableCell>
               </TableRow>
             ))}
@@ -225,7 +225,7 @@ const DraftLine = memo(function DraftLine({ row: r, edit: e, currency, dateForma
       </TableCell>
       <TableCell><CategoryPill id={categoryId} onChange={(id) => void actions.changeCategory(r.index, id, brand)} /></TableCell>
       <TableCell sx={{ '& > div': { flexWrap: 'nowrap' } }}><TagList ids={categoryTagsOf(categoryId)} /></TableCell>
-      <TableCell align="right"><Money value={r.amount} currency={currency} sign /></TableCell>
+      <TableCell align="right" data-deferred={r.deferred || undefined}><Money value={r.amount} currency={currency} sign deferred={r.deferred} /></TableCell>
       <TableCell padding="none" align="right" sx={{ pr: 0.5 }}>
         <RowActions editLabel="Edit the line" onEdit={() => actions.open(r.index)} />
       </TableCell>

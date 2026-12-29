@@ -8,8 +8,8 @@ namespace ProductivityApp.Finance.Services;
 
 public sealed record Slice(string Key, string Label, decimal Amount, double Share);
 
-/// <summary>One day, month or year. Moved is money moved between own accounts; CardPaid is credit card payments; Invested is investments.</summary>
-public sealed record Bar(string Key, string Label, decimal Expenses, decimal Earnings, decimal Moved = 0, decimal CardPaid = 0, decimal Invested = 0);
+/// <summary>One day, month or year. Moved is money moved between own accounts; CardPaid is credit card payments; Invested is investments; Deferred is bought with a deferred debit card (not in Expenses).</summary>
+public sealed record Bar(string Key, string Label, decimal Expenses, decimal Earnings, decimal Moved = 0, decimal CardPaid = 0, decimal Invested = 0, decimal Deferred = 0);
 
 /// <param name="Recurring">How often it comes back ("monthly", "twice a month", "yearly"), or null when it is not recurring.</param>
 /// <remarks>Empty fields are left out of what the interface receives (a period of ten years holds tens of thousands of operations).</remarks>
@@ -22,7 +22,8 @@ public sealed record TransactionView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? Original = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginalCurrency = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? Rate = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RateDay = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RateDay = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Deferred = false);
 
 /// <summary>
 /// One part of a period at the best resolution (years for more than a year, months otherwise) and its balance:
@@ -40,6 +41,11 @@ public sealed record PeriodSummary
     public required decimal Expenses { get; init; }
     public required decimal Earnings { get; init; }
     public required decimal Balance { get; init; }
+    /// <summary>
+    /// Bought in the period with a deferred debit card, for information: outside the expenses and the balance, where the
+    /// card's debit of the following month counts.
+    /// </summary>
+    public decimal DeferredExpenses { get; init; }
     /// <summary>Money moved between own accounts, left out of expenses and earnings.</summary>
     public required decimal TransfersOut { get; init; }
     public required decimal TransfersIn { get; init; }
@@ -516,15 +522,17 @@ public sealed class SummaryService(Database db)
         Id = t.Id, AccountId = t.AccountId, StatementId = t.StatementId, Date = t.Date, Booked = t.Booked, Amount = amount, Currency = currency,
         RawLabel = t.RawLabel, MerchantKey = t.MerchantKey, Brand = t.Brand, BrandSource = t.BrandSource, CategoryId = t.CategoryId,
         CategorySource = t.CategorySource, Note = t.Note, BankCategory = t.BankCategory, LinkedId = t.LinkedId, Earned = earned,
-        OtherAccount = t.OtherAccount, OtherAmount = t.OtherAmount, MadeFor = t.MadeFor,
+        OtherAccount = t.OtherAccount, OtherAmount = t.OtherAmount, MadeFor = t.MadeFor, Deferred = t.Deferred,
     };
 
-    private PeriodSummary Build(List<Transaction> txs, DateOnly from, DateOnly to, Granularity g, string currency,
+    private PeriodSummary Build(List<Transaction> listed, DateOnly from, DateOnly to, Granularity g, string currency,
         Dictionary<long, (Transaction Original, Converted Rate)>? converted, Dictionary<long, Account> accounts, bool listOperations = true,
         List<Transaction>? unconverted = null, bool diagram = true, ExchangeRates? rates = null, IReadOnlyDictionary<long, string>? bankNames = null)
     {
         var (recurring, byId) = History();
         var tags = db.TagIndex();
+        // The purchases of a deferred debit card are listed, and in no total but their own.
+        var txs = listed.Any(t => t.Deferred) ? listed.Where(t => !t.Deferred).ToList() : listed;
         var movements = Movements.Build(txs, byId, accounts, bankNames ?? db.Banks().ToDictionary(b => b.Id, b => b.Name));
         // An international transfer: what the banks kept, the amount sent at the rate of its day less the amount received.
         if (rates is not null) movements = [.. movements.Select(m => m.Sent is { } s && m.SentCurrency is { } sc && m.Received is { } r && m.ReceivedCurrency is { } rc
@@ -580,7 +588,7 @@ public sealed class SummaryService(Database db)
         var incomeSlices = Slices(incomeBy.Select(kv => (kv.Key, brandNames[kv.Key], kv.Value)), earnings);
         var brandSlices = Slices(byBrand.Select(kv => (kv.Key, brandNames[kv.Key], kv.Value)), expenses);
 
-        var (series, unit) = Series(txs, from, to, g);
+        var (series, unit) = Series(listed, from, to, g);
 
         // Tags: each tagged expense once, in the slice of its whole set of tags.
         var tagged = new Dictionary<string, (string Label, decimal Amount)>(StringComparer.Ordinal);
@@ -606,10 +614,11 @@ public sealed class SummaryService(Database db)
             Expenses = expenses,
             Earnings = earnings,
             Balance = earnings - expenses,
+            DeferredExpenses = -listed.Where(t => t.Deferred).Sum(t => t.Amount),
             TransfersOut = transfersOut,
             TransfersIn = transfersIn,
             // Operations without a rate for their day are listed too, in their own currency (outside every total).
-            Transactions = !listOperations ? [] : InOrder(txs, unconverted).Select(t => converted is not null && converted.TryGetValue(t.Id, out var c)
+            Transactions = !listOperations ? [] : InOrder(listed, unconverted).Select(t => converted is not null && converted.TryGetValue(t.Id, out var c)
                 ? View(t, recurring.GetValueOrDefault(t.Id), tags) with
                 {
                     Original = c.Original.Amount, OriginalCurrency = c.Original.Currency, Rate = c.Rate.Rate,
@@ -645,7 +654,7 @@ public sealed class SummaryService(Database db)
     public static TransactionView View(Transaction t, string? recurring, TagIndex? tags) => new(
         t.Id, t.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), t.Amount, t.Currency, t.Brand, t.CategoryId,
         t.CategorySource.ToString(), t.BrandSource.ToString(), t.RawLabel, t.Note, t.AccountId, t.StatementId,
-        recurring, t.LinkedId, t.Earned, tags?.Own(t.MadeFor ?? t.Id) ?? [], tags?.Of(t.MadeFor ?? t.Id, t.CategoryId) ?? []);
+        recurring, t.LinkedId, t.Earned, tags?.Own(t.MadeFor ?? t.Id) ?? [], tags?.Of(t.MadeFor ?? t.Id, t.CategoryId) ?? [], Deferred: t.Deferred);
 
     /// <summary>What was spent and earned, counted as in the period's totals (an investment's earned part is income).</summary>
     public static (decimal Expenses, decimal Earnings) Totals(IEnumerable<Transaction> txs)
@@ -653,6 +662,7 @@ public sealed class SummaryService(Database db)
         decimal expenses = 0, earnings = 0;
         foreach (var t in txs)
         {
+            if (t.Deferred) continue;
             if (Categories.Get(t.CategoryId).Kind == CategoryKind.Transfer)
             {
                 if (t.Amount > 0 && t.Earned is > 0 and var gain) earnings += gain;
@@ -727,12 +737,14 @@ public sealed class SummaryService(Database db)
         var count = unit == "day" ? days : unit == "month" ? (to.Year - first.Year) * 12 + to.Month - first.Month + 1 : to.Year - first.Year + 1;
         var spent = new decimal[count];
         var earned = new decimal[count];
+        var deferred = new decimal[count];
         // Movements between own accounts, by bar: other, card payments, investments (money out, money in).
         var moved = new (decimal Out, decimal In)[count, 3];
         foreach (var t in txs)
         {
             var i = BarOf(t.Date);
             if (i < 0 || i >= count) continue;
+            if (t.Deferred) { deferred[i] -= t.Amount; continue; }
             if (Categories.Get(t.CategoryId).Kind != CategoryKind.Transfer)
             {
                 if (t.Amount < 0) spent[i] -= t.Amount; else if (t.Amount > 0) earned[i] += t.Amount;
@@ -751,18 +763,18 @@ public sealed class SummaryService(Database db)
             if (unit == "day")
             {
                 var d = from.AddDays(i);
-                bars.Add(new Bar(d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), d.Day.ToString(CultureInfo.InvariantCulture), spent[i], earned[i], MovedAt(i, 0), MovedAt(i, 1), MovedAt(i, 2)));
+                bars.Add(new Bar(d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), d.Day.ToString(CultureInfo.InvariantCulture), spent[i], earned[i], MovedAt(i, 0), MovedAt(i, 1), MovedAt(i, 2), deferred[i]));
             }
             else if (unit == "month")
             {
                 var m = first.AddMonths(i);
                 var label = g == Granularity.Year ? m.ToString("MMM", Formatting.English) : m.ToString("MMM yy", Formatting.English);
-                bars.Add(new Bar(m.ToString("yyyy-MM", CultureInfo.InvariantCulture), label, spent[i], earned[i]));
+                bars.Add(new Bar(m.ToString("yyyy-MM", CultureInfo.InvariantCulture), label, spent[i], earned[i], Deferred: deferred[i]));
             }
             else
             {
                 var y = (first.Year + i).ToString(CultureInfo.InvariantCulture);
-                bars.Add(new Bar(y, y, spent[i], earned[i]));
+                bars.Add(new Bar(y, y, spent[i], earned[i], Deferred: deferred[i]));
             }
         }
         return (bars, unit);

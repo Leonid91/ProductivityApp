@@ -41,6 +41,10 @@ public sealed class ParsedRow
     public decimal? Balance { get; set; }
     /// <summary>Category printed or exported by the bank, if the statement has one.</summary>
     public string BankCategory { get; set; } = "";
+    /// <summary>The value date the file gives beside the date of the operation, if any ("Date de valeur").</summary>
+    public DateOnly? ValueDate { get; set; }
+    /// <summary>The kind of operation the file names, if any ("Carte bancaire", "Prelevement").</summary>
+    public string Operation { get; set; } = "";
     public int Page { get; set; }
     public double Top { get; set; }
 }

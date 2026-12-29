@@ -115,7 +115,7 @@ public static class TransferMatcher
         }
         // A movement the person marked by hand still pairs with its other half (to show where the money went);
         // anything else they categorised by hand stays out of the pairing, and so do the ones whose sides they chose.
-        var txs = all.Where(t => t.MadeFor is null && t.OtherAccount is null && (t.CategorySource != ValueSource.User || IsMovement(t))).ToList();
+        var txs = all.Where(t => t.MadeFor is null && !t.Deferred && t.OtherAccount is null && (t.CategorySource != ValueSource.User || IsMovement(t))).ToList();
         var service = txs.ToDictionary(t => t.Id, ServiceOf);
         var outgoing = txs.Where(t => t.Amount < 0).OrderBy(t => t.Date).ThenBy(t => t.Id).ToList();
         var incoming = txs.Where(t => t.Amount > 0).GroupBy(t => (t.Amount, t.Currency)).ToDictionary(g => g.Key, g => g.OrderBy(t => t.Date).ToList());
@@ -421,25 +421,27 @@ public static class TransferMatcher
     /// time: an older card, a card replaced) is the only trace of what was bought with it: that payment counts as
     /// "Card statement spending". On a day an imported card covers, the card's own lines hold the purchases: the payment
     /// is a card payment, a movement paired with the card's line. A card covers its statements' periods, or the days from
-    /// its first operation to its last.
+    /// its first operation to its last; it says nothing of the cards of the other banking system. The debit of a deferred
+    /// card whose purchases are lines of the same account always counts: those purchases do not (see <see cref="DeferredCards"/>).
     /// </summary>
     private static int CardSpendingWithoutCard(Database db, Dictionary<long, Account> accounts)
     {
         var cards = accounts.Values.Where(a => a.Kind == AccountKind.CreditCard).Select(a => a.Id).ToHashSet();
         var all = db.AllTransactions();
         var spans = all.Where(t => t.MadeFor is null && cards.Contains(t.AccountId)).GroupBy(t => t.AccountId)
-            .Select(g => (From: g.Min(t => t.Date), To: g.Max(t => t.Date)))
+            .Select(g => (accounts[g.Key].System, From: g.Min(t => t.Date), To: g.Max(t => t.Date)))
             .Concat(db.Statements().Where(s => cards.Contains(s.AccountId) && s.PeriodStart is not null && s.PeriodEnd is not null)
-                .Select(s => (From: s.PeriodStart!.Value, To: s.PeriodEnd!.Value)))
+                .Select(s => (accounts[s.AccountId].System, From: s.PeriodStart!.Value, To: s.PeriodEnd!.Value)))
             .ToList();
+        var deferring = all.Where(t => t.Deferred).Select(t => t.AccountId).ToHashSet();
         var changed = 0;
         db.InTransaction(() =>
         {
             foreach (var t in all.Where(t => t.CategorySource != ValueSource.User && t.Amount < 0))
             {
-                var kind = accounts.GetValueOrDefault(t.AccountId)?.Kind;
-                if (kind == AccountKind.CreditCard) continue;
-                var covered = spans.Any(s => t.Date >= s.From && t.Date <= s.To);
+                var account = accounts.GetValueOrDefault(t.AccountId);
+                if (account?.Kind == AccountKind.CreditCard) continue;
+                var covered = !deferring.Contains(t.AccountId) && spans.Any(s => s.System == (account?.System ?? s.System) && t.Date >= s.From && t.Date <= s.To);
                 var next = !covered && t.CategoryId == Categories.CardPayments ? Categories.CardSpending
                     : covered && t.CategoryId == Categories.CardSpending ? Categories.CardPayments
                     : null;

@@ -241,11 +241,14 @@ public static class ReportBuilder
         bool IsMove(TransactionView t) => Categories.Get(t.CategoryId).Kind == CategoryKind.Transfer;
         // Same split as the screen: every income in its own table (the earned part of an investment coming back
         // included), recurring payments apart, then movements; the main table keeps the other spending.
-        var income = s.Transactions.Where(t => t.Amount > 0 && !IsMove(t))
-            .Concat(s.Transactions.Where(t => IsMove(t) && t.Earned is > 0).Select(t => t with { Amount = t.Earned!.Value, Brand = t.Brand + " (earned part)" }))
+        // The purchases of a deferred debit card are in their own table only.
+        var counted = s.Transactions.Where(t => !t.Deferred).ToList();
+        var deferred = s.Transactions.Where(t => t.Deferred).ToList();
+        var income = counted.Where(t => t.Amount > 0 && !IsMove(t))
+            .Concat(counted.Where(t => IsMove(t) && t.Earned is > 0).Select(t => t with { Amount = t.Earned!.Value, Brand = t.Brand + " (earned part)" }))
             .OrderBy(t => t.Date).ToList();
-        var main = s.Transactions.Where(t => t.Recurring is null && !(t.Amount > 0 && !IsMove(t)) && (o.Transfers == "inline" || !IsMove(t))).ToList();
-        var recurringOut = s.Transactions.Where(t => t.Recurring is not null && t.Amount < 0).ToList();
+        var main = counted.Where(t => t.Recurring is null && !(t.Amount > 0 && !IsMove(t)) && (o.Transfers == "inline" || !IsMove(t))).ToList();
+        var recurringOut = counted.Where(t => t.Recurring is not null && t.Amount < 0).ToList();
         col.Item().ShowEntire().Column(t =>
         {
             t.Spacing(8);
@@ -264,6 +267,9 @@ public static class ReportBuilder
             if (recurringOut.Count > 0)
                 col.Item().EnsureSpace(SectionStart).Element(c => Section(c, "Recurring payments & subscriptions", recurringOut.Count, s.RecurringExpenses, Monthly(s.RecurringExpenses), s, Palette.NegativeSoft,
                     x => OperationsTable(x, recurringOut, s, dateFormat, "", frequency: true)));
+            if (deferred.Count > 0)
+                col.Item().EnsureSpace(SectionStart).Element(c => Section(c, "Deferred expenses", deferred.Count, s.DeferredExpenses, null, s, Palette.DeferredSoft,
+                    x => OperationsTable(x, deferred, s, dateFormat, "")));
             if (income.Count > 0)
                 col.Item().EnsureSpace(SectionStart).Element(c => Section(c, "Income", income.Count, s.Earnings, Monthly(s.Earnings), s, Palette.PositiveSoft,
                     x => OperationsTable(x, income, s, dateFormat, "", frequency: true)));
@@ -403,7 +409,7 @@ public static class ReportBuilder
                 table.Cell().Element(Cell).Text(TagText(t.Tags, s)).FontColor(Palette.InkSecondary).ClampLines(1);
                 if (frequency) table.Cell().Element(Cell).Text(t.Recurring ?? "").FontColor(Palette.InkSecondary);
                 table.Cell().Element(Cell).AlignRight().Text(Formatting.Money(t.Amount, t.Currency, sign: true)).EnableFontFeature("tnum")
-                    .FontColor(transfer ? Palette.InkMuted : t.Amount > 0 ? Palette.Positive : Palette.Ink);
+                    .FontColor(t.Deferred ? Palette.Deferred : transfer ? Palette.InkMuted : t.Amount > 0 ? Palette.Positive : Palette.Ink);
             }
         });
     }
@@ -458,17 +464,21 @@ public static class ReportBuilder
         container.Row(row =>
         {
             row.Spacing(8);
+            // Four boxes instead of three: a little smaller, for the longest amounts.
+            var size = s.DeferredExpenses != 0 ? 12.5f : 15f;
             void Stat(string label, string value, string color, string back)
             {
                 row.RelativeItem().Background(back).CornerRadius(8).Padding(12).Column(c =>
                 {
                     c.Item().Text(label).FontSize(8).FontColor(Palette.InkSecondary);
-                    c.Item().PaddingTop(3).Text(value).FontSize(15).SemiBold().FontColor(color).EnableFontFeature("tnum");
+                    c.Item().PaddingTop(3).Text(value).FontSize(size).SemiBold().FontColor(color).EnableFontFeature("tnum");
                 });
             }
             // Expenses faintly red, earnings faintly green, the balance more strongly in the colour of its sign.
             Stat("Earnings", Formatting.Money(s.Earnings, s.Currency), Palette.Ink, Palette.PositiveSoft);
             Stat("Expenses", Formatting.Money(s.Expenses, s.Currency), Palette.Ink, Palette.NegativeSoft);
+            // What was bought with a deferred debit card, in yellow: in none of the other figures.
+            if (s.DeferredExpenses != 0) Stat("Deferred expenses", Formatting.Money(s.DeferredExpenses, s.Currency), Palette.Deferred, Palette.DeferredSoft);
             Stat("Balance", Formatting.Money(s.Balance, s.Currency, sign: true), balanceColor, balanceBack);
         });
     }

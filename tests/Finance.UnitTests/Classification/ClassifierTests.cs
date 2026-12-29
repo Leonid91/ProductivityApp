@@ -229,4 +229,13 @@ public class ClassifierTests
 
         Assert.Equal((Categories.Transfers, Categories.Transfers), (classifier.Classify(label, -100m).CategoryId, classifier.Classify(label, 100m).CategoryId));
     }
+
+    [Theory]
+    [InlineData("DEBIT DIFFERE N° ...1111", true)]
+    [InlineData("Débit différé N° ...2222", true)]
+    [InlineData("CARTE X1234 DEBIT DIFFERE", true)]
+    [InlineData("CB BOOKSHOP", false)]
+    [InlineData("PRLV EXAMPLE LEASING", false)]
+    public void IsDeferredDebit_Label_SaysWhetherItIsTheMonthlyDebitOfACard(string label, bool expected) =>
+        Assert.Equal(expected, Classifier.IsDeferredDebit(label));
 }

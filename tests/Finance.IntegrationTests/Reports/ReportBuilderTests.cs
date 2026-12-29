@@ -3,6 +3,7 @@ using ProductivityApp.Finance.Model;
 using ProductivityApp.Finance.Pdf;
 using ProductivityApp.Finance.Reports;
 using ProductivityApp.Finance.Services;
+using ProductivityApp.Finance.Testing;
 
 namespace ProductivityApp.Finance.IntegrationTests.Reports;
 
@@ -170,6 +171,28 @@ public sealed class ReportBuilderTests : IDisposable
         // Each brand twice in the tables (no row cut between two pages, none lost), then once in the legend of the brand pie.
         Assert.Equal(450, System.Text.RegularExpressions.Regex.Matches(text, @"\bBrand \d{3}\b").Count);
         Assert.All(Enumerable.Range(0, 150), i => Assert.Contains($"Brand {i:000}", text));
+    }
+
+    [Fact]
+    public async Task Build_PurchasesOfADeferredCard_AreInATableOfTheirOwn()
+    {
+        using var store = new TestStore();
+        var caisse = store.AddBank("Caisse d'Epargne", BankingSystem.France, "EUR", "France");
+        await store.ImportAtAsync(caisse, "operations.csv", CaisseEpargneExportGenerator.Csv(), "EUR", accountName: "Current");
+        var report = store.Summaries.Report(new(2026, 1, 1), new(2026, 1, 31), Granularity.Month, "EUR", new ExchangeRates(store.Db));
+
+        var text = await TextOf(ReportBuilder.Build(report, "dd MMMM yyyy", Made, new ReportBuilder.Options()));
+
+        // Its own table, after the counted expenses: the debit first, then the purchases it does not hold.
+        Assert.Matches("Deferred debit card.*Deferred expenses.*Gare Routiere", text);
+    }
+
+    [Fact]
+    public async Task Build_NoDeferredCard_SaysNothingOfIt()
+    {
+        var text = await TextOf(ReportBuilder.Build(March(), "dd MMMM yyyy", Made, new ReportBuilder.Options()));
+
+        Assert.DoesNotContain("Deferred", text);
     }
 
     [Fact]

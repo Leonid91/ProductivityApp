@@ -189,6 +189,9 @@ public static partial class CsvStatementReader
         return comma > dot ? ',' : '.';
     }
 
+    [GeneratedRegex(@"\b(VALEUR|VALUE)\b")]
+    private static partial Regex ValueDateHeader();
+
     [GeneratedRegex(@"^(?<day>.*?\d)(?:T|\s+)\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?\s*(?:AM|PM)?\s*(?:Z|UTC|GMT|[+-]\d{2}:?\d{2})?$", RegexOptions.IgnoreCase)]
     private static partial Regex Timed();
 
@@ -314,6 +317,8 @@ public static partial class CsvStatementReader
                 if (role == Col.Date && cols.ContainsKey(Col.Date)) role = Col.ValueDate;
                 if (role == Col.Description && cols.ContainsKey(Col.Description)) role = Col.Description2;
                 if (role == Col.Description2) { descExtra.Add(i); continue; }
+                // Beside the day the bank booked the operation ("Date de comptabilisation"), the value date is the one named so.
+                if (role == Col.ValueDate && ValueDateHeader().IsMatch(TextNorm.Fold(h[i]))) { cols[role] = i; continue; }
                 cols.TryAdd(role, i);
             }
         }
@@ -408,7 +413,8 @@ public static partial class CsvStatementReader
             var bankCategory = Cell(r, Col.SubCategory) is { Length: > 0 } sub && BankCategories.Map(sub, amount) is not null ? sub : Cell(r, Col.Category);
             // Without a category, the kind of operation the bank names ("TRANSFER", "ATM") stands for it.
             if (bankCategory.Length == 0 && !cols.ContainsKey(Col.Category) && type.Length > 0) bankCategory = Cell(r, Col.Type).Replace('_', ' ');
-            var row = new ParsedRow { Date = date.Value, Label = label, Amount = amount, Balance = balance, BankCategory = bankCategory, Page = 0, Top = i };
+            var row = new ParsedRow { Date = date.Value, Label = label, Amount = amount, Balance = balance, BankCategory = bankCategory, Page = 0, Top = i,
+                Operation = Cell(r, Col.Type), ValueDate = TryDate(Cell(r, Col.ValueDate), out var vd) ? vd.ToDate(order, vd.Year ?? year) : null };
             rows.Add(row);
             if (fee != 0) fees[row] = fee;
         }

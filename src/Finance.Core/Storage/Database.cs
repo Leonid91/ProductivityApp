@@ -13,7 +13,7 @@ namespace ProductivityApp.Finance.Storage;
 /// </summary>
 public sealed class Database : IDisposable
 {
-    private const int SchemaVersion = 21;
+    private const int SchemaVersion = 22;
     private readonly SqliteConnection _cn;
     private readonly Lock _gate = new();
 
@@ -296,6 +296,13 @@ public sealed class Database : IDisposable
             if (!columns.Contains("other_amount")) Exec("ALTER TABLE transactions ADD COLUMN other_amount TEXT;");
             if (!columns.Contains("made_for")) Exec("ALTER TABLE transactions ADD COLUMN made_for INTEGER REFERENCES transactions(id) ON DELETE CASCADE;");
             Exec("CREATE INDEX IF NOT EXISTS ix_transactions_made_for ON transactions(made_for); PRAGMA user_version = 21;");
+        }
+        if (version < 22)
+        {
+            // The purchases of a deferred debit card, shown but not counted (see Services.DeferredCards).
+            if (!Query("PRAGMA table_info(transactions)", r => r.GetString(1)).Contains("deferred"))
+                Exec("ALTER TABLE transactions ADD COLUMN deferred INTEGER NOT NULL DEFAULT 0;");
+            Exec("PRAGMA user_version = 22;");
         }
         if (created) SetSetting(Services.RegionSetup.DueSetting, "true");
     }
@@ -722,7 +729,7 @@ public sealed class Database : IDisposable
 
     // ---------------------------------------------------------------- transactions
 
-    private const string TxColumns = "id, account_id, statement_id, date, amount, currency, raw_label, merchant_key, brand, brand_source, category_id, category_source, note, bank_category, linked_id, earned, booked, other_account, other_amount, made_for";
+    private const string TxColumns = "id, account_id, statement_id, date, amount, currency, raw_label, merchant_key, brand, brand_source, category_id, category_source, note, bank_category, linked_id, earned, booked, other_account, other_amount, made_for, deferred";
 
     private Transaction ReadTx(SqliteDataReader r) => new()
     {
@@ -732,7 +739,7 @@ public sealed class Database : IDisposable
         Note = Shared(r.GetString(12)), BankCategory = Shared(r.GetString(13)),
         LinkedId = r.IsDBNull(14) ? null : r.GetInt64(14), Earned = M(r.GetValue(15)),
         Booked = r.IsDBNull(16) ? null : D(r.GetString(16)),
-        OtherAccount = r.IsDBNull(17) ? null : r.GetInt64(17), OtherAmount = M(r.GetValue(18)), MadeFor = r.IsDBNull(19) ? null : r.GetInt64(19),
+        OtherAccount = r.IsDBNull(17) ? null : r.GetInt64(17), OtherAmount = M(r.GetValue(18)), MadeFor = r.IsDBNull(19) ? null : r.GetInt64(19), Deferred = r.GetInt64(20) != 0,
     };
 
     public long AddTransaction(Transaction t) => (long)Scalar($"""
@@ -775,6 +782,18 @@ public sealed class Database : IDisposable
             FROM (SELECT value ->> 0 AS id, value ->> 1 AS date, value ->> 2 AS booked FROM json_each($d)) AS d WHERE transactions.id = d.id
             """, ("$d", JsonSerializer.Serialize(dates.Select(x => new object[] { x.Id, D(x.Date), D(x.Booked) }))));
         lock (_gate) { _all = null; _index = null; }
+    }
+
+    /// <summary>Marks the operations of <paramref name="ids"/> as purchases of a deferred debit card, or as ordinary ones, in a single write.</summary>
+    public void SetDeferred(IReadOnlyCollection<long> ids, bool deferred)
+    {
+        if (ids.Count == 0) return;
+        Patch(() => Exec("UPDATE transactions SET deferred = $f WHERE id IN (SELECT value FROM json_each($ids))", ("$f", deferred ? 1 : 0), ("$ids", JsonSerializer.Serialize(ids))),
+            index =>
+            {
+                foreach (var id in ids)
+                    if (index.TryGetValue(id, out var t)) t.Deferred = deferred;
+            });
     }
 
     /// <summary>Gives many operations one category in a single write.</summary>

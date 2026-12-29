@@ -250,6 +250,9 @@ public sealed class Classifier
         "SICAV", "FCP", "OPCVM", "OPC", "3DEC",
     ];
 
+    /// <summary>What a deferred debit card takes from the account once a month: "DEBIT DIFFERE N° ...1234".</summary>
+    public static bool IsDeferredDebit(string rawLabel) => MovementOf(" " + Normalize(rawLabel) + " ", "", BankingSystem.France) == Movement.CardPayment;
+
     public static Movement MovementOf(string padded, string bankCategory, BankingSystem system)
     {
         if (system == BankingSystem.France) padded = " " + FrenchLabels.Unglue(padded.Trim()) + " ";

@@ -136,4 +136,19 @@ public sealed class DatabaseMigrationTests : IDisposable
 
         Assert.Equal((-30m, null, null, null), (kept.Amount, kept.OtherAccount, kept.OtherAmount, kept.MadeFor));
     }
+
+    [Fact]
+    public void Constructor_Version21_KeepsTheOperationsAndCountsThem()
+    {
+        Opened(db =>
+        {
+            var account = db.AddAccount(new Account { Name = "Current", Currency = "EUR", BankId = db.AddBank(new Bank { Name = "Northwind Bank" }) });
+            return db.AddTransaction(new Transaction { AccountId = account, Date = new(2026, 3, 10), Amount = -30m, Currency = "EUR", Brand = "Bookshop", CategoryId = Categories.OtherExpense });
+        });
+        AsEarlierVersion("ALTER TABLE transactions DROP COLUMN deferred; PRAGMA user_version = 21;");
+
+        var kept = Assert.Single(Opened(db => db.AllTransactions()));
+
+        Assert.Equal((-30m, false), (kept.Amount, kept.Deferred));
+    }
 }

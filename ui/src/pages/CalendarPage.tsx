@@ -193,8 +193,8 @@ export function CalendarPage() {
       const text = `${numberText(dayRate.format(r.rate))} ${rateTo}`
       return { key: 'r' + r.day, day: r.day, order: 2, text, content: <div data-day-rate={r.day} className="tnum cal-rate">{text}</div> }
     })
-    // Income in green, spending in red, money moved between own accounts or invested in black.
-    const amount = (key: string, day: string, kind: 'in' | 'out' | 'move', text: string): DayEntry => ({
+    // Income in green, spending in red, purchases of a deferred debit card in yellow, money moved between own accounts or invested in black.
+    const amount = (key: string, day: string, kind: 'in' | 'out' | 'deferred' | 'move', text: string): DayEntry => ({
       key, day, order: 1, text, content: <div className={`tnum cal-amount cal-${kind}`}>{text}</div>,
     })
     if (!summary) return [...off, ...rated]
@@ -203,6 +203,7 @@ export function CalendarPage() {
       return [
         ...(b.earnings > 0 ? [amount('i' + b.key, b.key, 'in', moneyOf(b.earnings, currency, { sign: true }))] : []),
         ...(b.expenses > 0 ? [amount('e' + b.key, b.key, 'out', moneyOf(-b.expenses, currency))] : []),
+        ...(b.deferred !== 0 ? [amount('d' + b.key, b.key, 'deferred', moneyOf(-b.deferred, currency))] : []),
         ...(moved > 0 ? [amount('m' + b.key, b.key, 'move', '⇄ ' + moneyOf(moved, currency))] : []),
       ]
     })]
@@ -212,7 +213,7 @@ export function CalendarPage() {
   const headClass = useCallback((dow: number) => (weekend.has(dow === 0 ? 7 : dow) ? 'weekend-head' : ''), [weekend])
   const dayHolidays = merged.filter((h) => h.day === day)
 
-  const dayTx = summary?.transactions.filter((t) => t.date === day && !hidden(t.categoryId)) ?? []
+  const dayTx = summary?.transactions.filter((t) => t.date === day && (t.deferred || !hidden(t.categoryId))) ?? []
   const brands = useMemo(() => [...new Set(summary?.transactions.map((t) => t.brand) ?? [])], [summary])
 
   // Nothing is drawn before the first month is loaded: the page appears once, with that month and what it holds.
@@ -240,6 +241,9 @@ export function CalendarPage() {
             <Box data-month-totals sx={{ display: 'flex', alignItems: 'center', gap: 1, mr: 1.5 }}>
               <MonthTotal label="Earnings" value={money(summary.earnings, currency)} bg={theme.palette.money.incomeSoft} />
               <MonthTotal label="Expenses" value={money(summary.expenses, currency)} bg={theme.palette.money.expenseSoft} />
+              {summary.deferredExpenses !== 0 && (
+                <MonthTotal label="Deferred expenses" value={money(summary.deferredExpenses, currency)} color={theme.palette.money.deferred} bg={theme.palette.money.deferredSoft} />
+              )}
               <MonthTotal label="Balance" value={money(summary.balance, currency, { sign: true })}
                 color={summary.balance > 0 ? theme.palette.money.positive : summary.balance < 0 ? theme.palette.money.negative : theme.palette.money.zero}
                 bg={summary.balance === 0 ? theme.palette.surface.sunken : summary.balance > 0 ? theme.palette.money.positiveStrong : theme.palette.money.negativeStrong} />
@@ -280,6 +284,7 @@ export function CalendarPage() {
               <Box
                 key={t.id}
                 data-day-operation
+                data-deferred={t.deferred || undefined}
                 onClick={() => { if (t.originalCurrency) api.tx.get(t.id).then(setEditing, fail); else setEditing(t) }}
                 sx={{ display: 'flex', alignItems: 'center', gap: 1.5, p: 1, mx: -1, borderRadius: 2.5, cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' } }}
               >
@@ -299,7 +304,8 @@ export function CalendarPage() {
                   value={t.amount}
                   currency={currency}
                   sign
-                  style={{ flexShrink: 0, color: c.kind === 'transfer' ? theme.palette.money.zero : t.amount < 0 ? theme.palette.money.negative : theme.palette.money.positive }}
+                  deferred={t.deferred}
+                  style={{ flexShrink: 0, color: t.deferred ? theme.palette.money.deferred : c.kind === 'transfer' ? theme.palette.money.zero : t.amount < 0 ? theme.palette.money.negative : theme.palette.money.positive }}
                 />
               </Box>
             )
@@ -323,6 +329,7 @@ export function CalendarPage() {
         .cal-amount { width: 100%; padding: ${theme.spacing(0.2, 0.75)}; border-radius: ${Number(theme.shape.borderRadius) * 1.25}px; font-size: 12px; font-weight: 600; text-align: right; }
         .cal-in { color: ${theme.palette.money.positive}; background-color: ${dark ? 'rgba(76,194,106,.12)' : 'rgba(0,99,0,.07)'}; }
         .cal-out { color: ${theme.palette.money.negative}; background-color: ${dark ? 'rgba(239,107,107,.12)' : 'rgba(208,59,59,.07)'}; }
+        .cal-deferred { color: ${theme.palette.money.deferred}; background-color: ${theme.palette.money.deferredSoft}; }
         .cal-move { color: ${theme.palette.money.zero}; background-color: ${dark ? 'rgba(255,255,255,.06)' : 'rgba(0,0,0,.045)'}; }`}</style>
     </Box>
   )

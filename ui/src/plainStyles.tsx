@@ -37,7 +37,8 @@ function css(t: Theme): string {
 .p-period-head{display:flex;align-items:baseline;gap:${t.spacing(1.5)};margin-bottom:${t.spacing(2)}}
 .p-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:${t.spacing(1.5)}}
 .p-totals .p-ratio{grid-column:3}
-.p-totals .p-ratio .p-stat-value{font-size:21px}
+.p-totals .p-deferred{grid-column:2}
+.p-totals .p-ratio .p-stat-value,.p-totals .p-deferred .p-stat-value{font-size:21px}
 .p-fold-head{cursor:pointer}
 .p-fold-button{display:inline-grid;place-items:center;align-self:center;flex:0 0 30px;width:30px;height:30px;padding:0;border:0;border-radius:9px;background:none;color:${p.text.secondary};cursor:pointer}
 .p-fold-button:hover{background-color:${p.action.hover};color:${p.text.primary}}

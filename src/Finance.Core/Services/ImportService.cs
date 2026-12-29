@@ -15,6 +15,8 @@ public sealed class DraftRow
     public DateOnly Date { get; set; }
     /// <summary>The day the bank printed: the same, but for a French card purchase (see <see cref="PurchaseDates"/>).</summary>
     public DateOnly Booked { get; set; }
+    /// <summary>A purchase of a deferred debit card, not counted (see <see cref="DeferredCards"/>).</summary>
+    public bool Deferred { get; set; }
     public string Label { get; set; } = "";
     public decimal Amount { get; set; }
     public decimal? Balance { get; set; }
@@ -259,13 +261,17 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
         var classifier = transactions.NewClassifier(draft.System);
         // A French card purchase is dated the day of the purchase, not the day the bank took the money.
         var dates = draft.Parse.Rows.Select(r => draft.System == BankingSystem.France ? PurchaseDates.Of(r.Label, r.Date) ?? r.Date : r.Date).ToList();
-        draft.DeferredCard = draft.System == BankingSystem.France && PurchaseDates.AreDeferred(dates.Zip(draft.Parse.Rows, (d, r) => (d, r.Date)).Where(x => x.d != x.Date));
+        // Its debit day is the one printed, or the value date of a file that gives both.
+        var booked = draft.Parse.Rows.Select((r, i) => draft.System == BankingSystem.France ? DeferredCards.DebitDay(r, dates[i]) ?? r.Date : r.Date).ToList();
+        var deferred = draft.System == BankingSystem.France
+            ? DeferredCards.Find([.. draft.Parse.Rows.Select((r, i) => new DeferredCards.Line(i, dates[i], booked[i], r.Label, r.Amount))], draft.Parse.PeriodEnd) : [];
+        draft.DeferredCard = draft.System == BankingSystem.France && (deferred.Count > 0 || PurchaseDates.AreDeferred(dates.Zip(booked).Where(x => x.First != x.Second)));
         draft.Rows = draft.Parse.Rows.Select((r, i) =>
         {
             var c = classifier.Classify(r.Label, r.Amount, r.BankCategory);
             return new DraftRow
             {
-                Index = i, Date = dates[i], Booked = r.Date, Label = r.Label, Amount = r.Amount, Balance = r.Balance, MerchantKey = c.MerchantKey, BankCategory = r.BankCategory,
+                Index = i, Date = dates[i], Booked = booked[i], Deferred = deferred.Contains(i), Label = r.Label, Amount = r.Amount, Balance = r.Balance, MerchantKey = c.MerchantKey, BankCategory = r.BankCategory,
                 Brand = c.Brand, BrandSource = c.BrandSource, CategoryId = c.CategoryId, CategorySource = c.CategorySource,
                 Page = r.Page, Top = r.Top,
             };
@@ -477,6 +483,7 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
         int added = 0, skipped = 0;
         var learned = new List<(string Key, string Brand, string? Category)>();
         var kept = new List<DraftRow>();
+        var debitDays = new List<(long, DateOnly, DateOnly)>();
         db.InTransaction(() =>
         {
             var bankId = request.BankId;
@@ -516,6 +523,9 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
                 if (!(edits.GetValueOrDefault(r.Index)?.Include ?? !r.Duplicate))
                 {
                     if (r.Same is not null) skipped++;
+                    // This file tells when a card purchase already kept is debited, which the file it came from did not.
+                    if (r is { Duplicate: true, Same: { } known } && r.Booked != r.Date && db.GetTransaction(known.Id) is { Booked: null } first && first.Date < r.Booked)
+                        debitDays.Add((first.Id, first.Date, r.Booked));
                     continue;
                 }
                 kept.Add(r);
@@ -536,6 +546,7 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
                 db.AddTransaction(t);
                 added++;
             }
+            db.SetDates(debitDays);
             foreach (var (key, brand, category) in learned)
             {
                 if (key.Length > 0) db.UpsertKeyRule(key, brand, category);

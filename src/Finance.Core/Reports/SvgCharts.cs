@@ -116,8 +116,9 @@ public static class SvgCharts
         var together = new double[points.Count];
         foreach (var t in operations)
         {
-            // Expenses only, in the currency of the period (an operation without a rate for its day is outside every total).
-            if (t.Amount >= 0 || Model.Categories.IsTransfer(t.CategoryId) || t.Currency != s.Currency) continue;
+            // Expenses only, in the currency of the period (an operation without a rate for its day is outside every
+            // total, and so is a deferred purchase).
+            if (t.Amount >= 0 || t.Deferred || Model.Categories.IsTransfer(t.CategoryId) || t.Currency != s.Currency) continue;
             var key = topLevel ? Model.Categories.Root(t.CategoryId).Id : t.CategoryId;
             if (!values.TryGetValue(key, out var line) || !index.TryGetValue(byDay ? t.Date : t.Date[..7], out var i)) continue;
             line[i] -= (double)t.Amount;

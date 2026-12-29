@@ -40,6 +40,17 @@ public sealed class MoneyHeldTests
     // ------------------------------------------------------------------------------------------------ balances
 
     [Fact]
+    public void Compute_PurchaseOfADeferredCard_IsHeldUntilItsDebit()
+    {
+        var purchase = Op(2, 1, "2026-04-02", -100m);
+        purchase.Deferred = true;
+
+        var held = Held([Chequing()], [Statement(1, 1, "2026-03-01", "2026-03-31", closing: 1000m)], [Op(1, 1, "2026-03-10", -40m, statement: 1), purchase, Op(3, 1, "2026-05-04", -30m)]);
+
+        Assert.Equal(970m, held.Total);
+    }
+
+    [Fact]
     public void Compute_ClosingBalanceThenLaterOperations_StartsFromTheBalance()
     {
         var held = Held([Chequing()], [Statement(1, 1, "2026-03-01", "2026-03-31", closing: 1000m)],

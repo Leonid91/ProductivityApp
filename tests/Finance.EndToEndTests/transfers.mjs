@@ -22,7 +22,9 @@ writeFileSync(file, `Date,Description,Amount\n${day(1)},GROCERY STORE,-12.40\n${
 
 const p = await launch(exe, ['--offscreen', '--data-dir', join(out, 'data'), '--size', '1400x1000'], 9341)
 const shot = (name) => p.shot(join(out, name))
-const month = async () => (await p.engine('periods.report', { from: day(1), to: day(28), granularity: 'month' })).global
+// An operation entered by hand is of today, any day of the month.
+const lastDay = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate()
+const month = async () => (await p.engine('periods.report', { from: day(1), to: day(lastDay), granularity: 'month' })).global
 const held = async (id) => (await p.engine('accounts.held')).accounts.find((a) => a.id === id)?.balance ?? 0
 const closed = () => p.waitFor(`document.querySelector('[role=listbox], [role=menu]') === null`, 5000, 'list closed')
 /** One value of a list of a side of the window. */
@@ -122,7 +124,7 @@ try {
   check('the amount typed is what arrived, and nothing stays in the first account', (await held(dollars.id)) === 32.1 && (await held(savings.id)) === 30, `${await held(dollars.id)} / ${await held(savings.id)}`)
 
   // From the other account's side: the bank added by hand has the same line, edited from there too.
-  const bankPart = (await p.engine('periods.report', { from: day(1), to: day(28), granularity: 'month' })).banks.find((b) => b.name === 'Contoso Bank').summary
+  const bankPart = (await p.engine('periods.report', { from: day(1), to: day(lastDay), granularity: 'month' })).banks.find((b) => b.name === 'Contoso Bank').summary
   const there = bankPart.movements.find((m) => m.amount === 30)
   check('the other bank shows the transfer with an operation to edit', there && bankPart.transactions.some((t) => t.id === there.editId))
   await p.engine('tx.setEnds', { id: there.editId, ends: { from: current.id, to: null } })
@@ -154,7 +156,7 @@ try {
     await press('Cancel')
   }
   check('the calendar has both sides, and each opens the same transfer', lines === 2 && opens.every((o) => o === 'Northwind Bank / Everyday -> Contoso Bank / Holiday savings'), opens.join(' ; '))
-  await p.engine('report.export', { from: day(1), to: day(28), granularity: 'month', folder: out, fileName: 'report' })
+  await p.engine('report.export', { from: day(1), to: day(lastDay), granularity: 'month', folder: out, fileName: 'report' })
   check('the PDF report is made', existsSync(join(out, 'report.pdf')))
   check('no error in the page', p.consoleErrors.length === 0, p.consoleErrors.slice(0, 3).join(' | '))
 } catch (e) {

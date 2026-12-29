@@ -83,6 +83,11 @@ public sealed class Transaction
     public DateOnly? Booked { get; set; }
     /// <summary>The day the balance of the account moved.</summary>
     public DateOnly BookedDay => Booked ?? Date;
+    /// <summary>
+    /// A purchase made with a deferred debit card, which the account pays later in the card's one debit of the month: shown
+    /// for information, never counted (that debit is what is spent). Worked out by <see cref="Services.DeferredCards"/>.
+    /// </summary>
+    public bool Deferred { get; set; }
     /// <summary>Signed: negative is money going out, positive is money coming in.</summary>
     public decimal Amount { get; set; }
     public string Currency { get; set; } = "CAD";

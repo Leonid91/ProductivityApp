@@ -134,7 +134,7 @@ const TxRow = memo(function TxRow({ t, currency, frequency, act }: { t: Transact
             <span className="p-muted" title={`No ${t.currency} rate for this day: left out of the totals`}>
               {moneyBeside(t.amount, t.currency, currency, { sign: true })}
             </span>
-          ) : <Money value={t.amount} currency={currency} sign muted={transfer} />}
+          ) : <Money value={t.amount} currency={currency} sign muted={transfer} deferred={t.deferred} />}
         </AmountCell>
         {t.originalCurrency && t.original != null && (
           <div data-original className="p-body1 tnum p-original" title={t.rate ? `1 ${t.originalCurrency} = ${t.rate} ${currency}` : undefined}>

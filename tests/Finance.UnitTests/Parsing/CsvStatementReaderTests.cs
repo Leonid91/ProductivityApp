@@ -30,6 +30,23 @@ public class CsvStatementReaderTests
     }
 
     [Fact]
+    public void Parse_CaisseEpargneExport_GivesTheKindAndTheValueDateOfEachOperation()
+    {
+        var result = CsvStatementReader.Parse(CaisseEpargneExportGenerator.Csv(), "operations.csv", "EUR");
+
+        Assert.Equal(CaisseEpargneExportGenerator.Operations.Select(o => (o[0], o[1], o[6], o[7])).Order(),
+            result.Rows.Select(r => (r.Label, r.Operation, r.Date.ToString("yyyy-MM-dd"), $"{r.ValueDate:yyyy-MM-dd}")).Order());
+    }
+
+    [Fact]
+    public void Parse_NoValueDateColumn_GivesNone()
+    {
+        var result = Parse("Date,Description,Amount\n2026-01-05,BOOKSHOP,-20.00\n2026-01-09,BAKERY,-4.20\n", "export.csv", "CAD");
+
+        Assert.All(result.Rows, r => Assert.Null(r.ValueDate));
+    }
+
+    [Fact]
     public void Parse_NoHeaderLine_FindsTheColumnsByTheirContent()
     {
         const string csv = "2025-10-03,TIM HORTONS,4.50,,995.50\r\n2025-10-04,E-TRANSFER RECEIVED,,40.00,1035.50\r\n";

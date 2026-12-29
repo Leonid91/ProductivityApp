@@ -62,7 +62,7 @@ internal static partial class FrenchLabels
         GluedDate().Replace(GluedTransfer().Replace(normalized, "$1 $2"), "$1 $2 ");
 
     /// <summary>A purchase settled at once or with the month's others, not the month's debit: "FACTURE CARTE DU 030925 SHOP".</summary>
-    public static bool IsPurchase(string normalized) => PurchaseLabel().IsMatch(normalized);
+    public static bool IsPurchase(string normalized) => PurchaseLabel().Match(normalized) is { Success: true } m && !MonthsDebit().IsMatch(m.Groups["shop"].Value);
 
     public static Reading Read(string normalized)
     {
@@ -197,6 +197,10 @@ internal static partial class FrenchLabels
 
     [GeneratedRegex(@"\b(CARTE|AVOIR) ?(\d\d \d\d(?: \d\d)?) ?(?=[A-Z])")]
     private static partial Regex GluedDate();
+
+    // What stands where the shop would, in the debit of the month: "CARTE X1234 DEBIT DIFFERE", "CB DEBIT DIFFERE".
+    [GeneratedRegex(@"^(?:X?\d{4} )?(?:DEBIT )?DIFFERE\b")]
+    private static partial Regex MonthsDebit();
 
     // "CB SHOP FACT 300925" · "CARTE 06/12/24 SHOP" · "CARTE X1234 05/12 SHOP" · "FACTURE CARTE DU 030925 SHOP" · "PAIEMENT CB 0411 TOWN SHOP".
     [GeneratedRegex(@"^(?:(?:ACHAT|PAIEMENT|FACTURE|AVOIR|ANNUL|ANNULATION|CREDIT|REMBOURSEMENT|DEBIT|PAR) )*(?:(?:CB|CARTE|PSC)(?: BANCAIRE)?(?: DU(?= \d)|(?! DU \d))|AVOIR(?= \d\d \d\d))(?: X?\d{4}(?= \d\d \d\d))?(?: \d\d \d\d(?: \d\d(?:\d\d)?)?| \d{6}|(?<town> \d{4}))?(?: SANS CONTACT)? (?=\S*[A-Z])(?<shop>.+)$")]

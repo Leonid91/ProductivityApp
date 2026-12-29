@@ -82,7 +82,7 @@ export interface UpdateStatus { current: string; latest: string; available: bool
 export interface UpdateProgress { stage: 'download' | 'install'; received: number; total: number }
 
 export interface Slice { key: string; label: string; amount: number; share: number }
-export interface Bar { key: string; label: string; expenses: number; earnings: number; moved: number; cardPaid: number; invested: number }
+export interface Bar { key: string; label: string; expenses: number; earnings: number; moved: number; cardPaid: number; invested: number; /** Bought with a deferred debit card (not in the expenses). */ deferred: number }
 
 export interface TransactionView {
   id: number
@@ -110,6 +110,8 @@ export interface TransactionView {
   originalCurrency?: string | null
   rate?: number | null
   rateDay?: string | null
+  /** Bought with a deferred debit card: for information, the card's debit of the next month is what counts. */
+  deferred?: boolean
 }
 
 /** One part of a period (a month, or a year for ranges longer than a year) and its balance. */
@@ -183,6 +185,8 @@ export interface PeriodSummary {
   expenses: number
   earnings: number
   balance: number
+  /** Bought in the period with a deferred debit card: in none of the other totals. */
+  deferredExpenses: number
   transfersOut: number
   transfersIn: number
   transactions: TransactionView[]
@@ -325,6 +329,8 @@ export interface DraftRow {
   categorySource: string
   /** Already in the account: left out unless the person keeps it. */
   duplicate: boolean
+  /** Bought with a deferred debit card (not counted). */
+  deferred: boolean
   /** The operation of the account it is the same as, or may be (duplicate false); fileName null: entered by hand. */
   same: { date: string; label: string; fileName: string | null } | null
   page: number

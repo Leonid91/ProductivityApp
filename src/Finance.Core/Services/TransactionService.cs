@@ -246,7 +246,7 @@ public sealed class TransactionService(Database db)
     {
         var t = Find(id);
         db.DeleteTransaction(t.Id);
-        if (t.LinkedId is not null || Categories.IsTransfer(t.CategoryId)) ReapplyRules();
+        if (t.LinkedId is not null || Categories.IsTransfer(t.CategoryId) || t.CategoryId == Categories.CardSpending) ReapplyRules();
     }
 
     /// <summary>
@@ -361,7 +361,8 @@ public sealed class TransactionService(Database db)
     {
         foreach (var account in db.Accounts().Where(a => a.System == BankingSystem.France && a.Kind == AccountKind.Bank && (accountId is null || a.Id == accountId)))
         {
-            if (!PurchaseDates.AreDeferred(db.AllTransactions().Where(t => t.AccountId == account.Id && t.Booked is not null).Select(t => (t.Date, t.BookedDay)))) continue;
+            var own = db.AllTransactions().Where(t => t.AccountId == account.Id && t.Booked is not null).ToList();
+            if (!own.Any(t => t.Deferred) && !PurchaseDates.AreDeferred(own.Select(t => (t.Date, t.BookedDay)))) continue;
             account.Kind = AccountKind.DeferredBank;
             db.UpdateAccount(account);
         }
@@ -407,6 +408,7 @@ public sealed class TransactionService(Database db)
     public int ReapplyRules()
     {
         DateCardPurchases();
+        DeferredCards.Mark(db);
         TransferMatcher.MakeHalves(db, Convert);
         var before = db.AllTransactions().ToDictionary(t => t.Id, t => (t.Brand, t.BrandSource, t.CategoryId, t.CategorySource));
         var classifiers = new Dictionary<BankingSystem, Classifier>();

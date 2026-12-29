@@ -19,7 +19,9 @@ public static class RecurringDetector
     /// Bought again and again at the same price without being a commitment (a coffee, a bus fare, the same take-away):
     /// never recurring, whatever the amounts.
     /// </summary>
-    public static readonly HashSet<string> EverydayCategories = ["groceries", "restaurants", "transport", "car", "cash", "travel", "gifts", "refunds"];
+    public static readonly HashSet<string> EverydayCategories = ["groceries", "restaurants", "transport", "car", "cash", "travel", "gifts", "refunds",
+        // The month's debit of a card: whatever was bought with it, two months of near amounts are a coincidence.
+        Categories.CardSpending];
 
     /// <summary>
     /// Returns, for every recurring operation, how often it comes back ("monthly", "twice a month", "yearly").
@@ -30,7 +32,7 @@ public static class RecurringDetector
     public static Dictionary<long, string> Detect(IReadOnlyList<Transaction> all)
     {
         var result = new Dictionary<long, string>();
-        var counted = all.Where(t => Categories.Get(t.CategoryId).Kind != CategoryKind.Transfer).ToList();
+        var counted = all.Where(t => !t.Deferred && Categories.Get(t.CategoryId).Kind != CategoryKind.Transfer).ToList();
 
         // A bill category is enough on its own, except for a known shop the bank filed under a bill heading
         // (an Amazon purchase under "Internet"): that one must come back like anything else.
