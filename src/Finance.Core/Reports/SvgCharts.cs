@@ -47,13 +47,15 @@ public static class SvgCharts
         return sb.ToString();
     }
 
-    /// <summary>The income and the expenses of each day, month or year side by side, with a hairline grid and a few axis labels.</summary>
+    /// <summary>The income and the expenses (and the deferred purchases, when there are any) of each day, month or year side by side, with a hairline grid and a few axis labels.</summary>
     public static string Bars(IReadOnlyList<Bar> bars, double width, double height, string currency)
     {
         const double left = 52, bottom = 18, top = 6, right = 4;
         var sb = new StringBuilder();
         sb.Append($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{F(width)}\" height=\"{F(height)}\" viewBox=\"0 0 {F(width)} {F(height)}\" font-family=\"Inter\">");
-        var max = bars.Count == 0 ? 0 : (double)bars.Max(b => Math.Max(b.Expenses, b.Earnings));
+        var max = bars.Count == 0 ? 0 : (double)bars.Max(b => Math.Max(Math.Max(b.Expenses, b.Earnings), b.Deferred));
+        // Two bars a day, month or year: the income, then the expenses; a third for the deferred purchases.
+        var sets = bars.Any(b => b.Deferred > 0) ? 3 : 2;
         var niceMax = NiceCeiling(max);
         var plotW = width - left - right;
         var plotH = height - top - bottom;
@@ -67,14 +69,15 @@ public static class SvgCharts
         if (bars.Count > 0)
         {
             var band = plotW / bars.Count;
-            // Two bars a day, month or year: the income, then the expenses.
-            var barW = Math.Max(0.8, Math.Min(band * 0.36, 13));
+            var barW = Math.Max(0.8, Math.Min(band * 0.72 / sets, 13));
+            var gap = Math.Min(1, barW / 4);
             // Every day of a month is labelled, 1 to the last; longer series keep about twelve labels.
             var labelEvery = bars.Count <= 31 ? 1 : (int)Math.Ceiling(bars.Count / 12.0);
             for (var i = 0; i < bars.Count; i++)
             {
-                var start = left + band * i + (band - barW * 2 - Math.Min(1, barW / 4)) / 2;
-                foreach (var (v, x, color) in new[] { ((double)bars[i].Earnings, start, Palette.Positive), ((double)bars[i].Expenses, start + barW + Math.Min(1, barW / 4), Palette.Negative) })
+                var start = left + band * i + (band - barW * sets - gap * (sets - 1)) / 2;
+                foreach (var (v, x, color) in new[] { ((double)bars[i].Earnings, start, Palette.Positive), ((double)bars[i].Expenses, start + barW + gap, Palette.Negative),
+                    ((double)bars[i].Deferred, start + (barW + gap) * 2, Palette.DeferredBar) })
                 {
                     if (v <= 0 || niceMax <= 0) continue;
                     var h = Math.Max(1, plotH * v / niceMax);
@@ -100,9 +103,10 @@ public static class SvgCharts
     /// <summary>
     /// The expenses of the five largest categories (<paramref name="categories"/>, largest first: the colours of the pie)
     /// and of the five together, one point a day for a period within one month, else one a month (the screen's axis).
-    /// Nested categories count in their first-level one when <paramref name="topLevel"/>.
+    /// Nested categories count in their first-level one when <paramref name="topLevel"/>. <paramref name="deferred"/>: the
+    /// purchases of a deferred debit card instead of the expenses.
     /// </summary>
-    public static LineSet CategoryLines(PeriodSummary s, IReadOnlyList<TransactionView> operations, IReadOnlyList<Slice> categories, bool topLevel)
+    public static LineSet CategoryLines(PeriodSummary s, IReadOnlyList<TransactionView> operations, IReadOnlyList<Slice> categories, bool topLevel, bool deferred = false)
     {
         var from = DateOnly.ParseExact(s.From, "yyyy-MM-dd", CultureInfo.InvariantCulture);
         var to = DateOnly.ParseExact(s.To, "yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -118,7 +122,7 @@ public static class SvgCharts
         {
             // Expenses only, in the currency of the period (an operation without a rate for its day is outside every
             // total, and so is a deferred purchase).
-            if (t.Amount >= 0 || t.Deferred || Model.Categories.IsTransfer(t.CategoryId) || t.Currency != s.Currency) continue;
+            if (t.Deferred != deferred || t.Currency != s.Currency || (!deferred && (t.Amount >= 0 || Model.Categories.IsTransfer(t.CategoryId)))) continue;
             var key = topLevel ? Model.Categories.Root(t.CategoryId).Id : t.CategoryId;
             if (!values.TryGetValue(key, out var line) || !index.TryGetValue(byDay ? t.Date : t.Date[..7], out var i)) continue;
             line[i] -= (double)t.Amount;

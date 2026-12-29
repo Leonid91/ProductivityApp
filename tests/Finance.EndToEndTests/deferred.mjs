@@ -74,6 +74,7 @@ try {
   await reload()
 
   await view('Calendar')
+  await p.waitFor(`document.querySelector('[aria-label="Previous month"]') !== null`, 20000, 'the calendar')
   await p.click('[aria-label="Previous month"]')
   await sleep(900)
   const totals = await text('[data-month-totals]')
@@ -102,10 +103,28 @@ try {
   await shot('4-statements.png')
   const report = await p.engine('periods.report', { from: day(-1, 1), to: day(0, 0), granularity: 'month' })
   check('statements: the totals of the month', report.global.expenses === 269.99 && report.global.deferredExpenses === 53.6 && report.global.earnings === 1800, `${report.global.expenses} ${report.global.deferredExpenses}`)
+
+  // Analytics: the purchases have the charts of the expenses, under these; the debit is alone in the expenses.
+  await view('Analytics')
+  const charts = async () => p.eval(`(() => { const s = document.querySelectorAll('section')[1]; const pie = (t) => s.querySelector('[data-pie="' + t + '"]')?.innerText.replace(/\\s+/g, ' ') ?? ''
+    return { categories: pie('Deferred expenses per category'), brands: pie('Deferred expenses per brand'), expenses: pie('Expenses per category'), lines: !!s.querySelector('[data-category-lines=deferred]'), bars: !!s.querySelector('[data-bars-choice=deferred]') } })()`)
+  for (let i = 0; i < 20 && !(await charts()).lines; i++) { await p.eval(`document.querySelectorAll('section')[1].scrollIntoView({ block: 'end' })`); await sleep(400) }
+  const drawn = await charts()
+  check('analytics: the purchases by category and by brand', /Health 31[.,]40/.test(drawn.categories) && /Pharmacie 31[.,]40/.test(drawn.brands) && /Total 53[.,]60/.test(drawn.brands), JSON.stringify(drawn))
+  check('analytics: day by day, in the bars and the lines', drawn.lines && drawn.bars)
+  check('analytics: none of them in the expenses', /Total 269[.,]99/.test(drawn.expenses) && !drawn.expenses.includes('Health'), drawn.expenses)
+  await p.eval(`document.querySelectorAll('section')[1].querySelector('[data-bars]').scrollIntoView({ block: 'start' })`)
+  await sleep(900)
+  await shot('7-analytics-bars.png')
+  await p.eval(`document.querySelectorAll('section')[1].querySelector('[data-deferred-charts]').scrollIntoView({ block: 'start' })`)
+  await sleep(900)
+  await shot('8-analytics-deferred.png')
+  await view('Statements')
   await p.click('[aria-label="Dark mode"]')
   await sleep(900)
   await shot('5-statements-dark.png')
   await view('Calendar')
+  await p.waitFor(`document.querySelector('[aria-label="Previous month"]') !== null`, 20000, 'the calendar')
   await p.click('[aria-label="Previous month"]')
   await sleep(900)
   check('calendar: yellow in the dark theme too', yellow(await colour('.cal-deferred')), await colour('.cal-deferred'))

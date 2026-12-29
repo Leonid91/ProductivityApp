@@ -185,6 +185,7 @@ public sealed class ReportBuilderTests : IDisposable
 
         // Its own table, after the counted expenses: the debit first, then the purchases it does not hold.
         Assert.Matches("Deferred debit card.*Deferred expenses.*Gare Routiere", text);
+        Assert.Matches("Deferred expenses per category.*Deferred expenses per brand.*Deferred expenses per category, per day", text);
     }
 
     [Fact]

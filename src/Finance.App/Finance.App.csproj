@@ -18,7 +18,7 @@
     <AssemblyName>ProductivityApp</AssemblyName>
     <RootNamespace>ProductivityApp.Host</RootNamespace>
     <Product>Productivity</Product>
-    <Version>0.2.6</Version>
+    <Version>0.2.7</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <PropertyGroup Condition="'$(IsWindowsTarget)' == 'true'">

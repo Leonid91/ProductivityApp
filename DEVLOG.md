@@ -2125,3 +2125,23 @@ real app with `tools/e2e/perf.mjs`.
 - Unit 5836/5836. Integration 1510/1510, 2 skipped. Page 67/67. 0 compiler warnings.
 - End-to-end: 280/280 (WebView2).
 - Not run on a real Mac or Linux computer.
+
+## December 29th, 2026 - Analytics of the deferred expenses - Commit 75
+
+### Added
+- Analytics, for accounts with a deferred debit card only: under the charts of the expenses, the same charts for the deferred
+  expenses: per category, per brand, recurring payments, per tag, per category and day (or month). Their total in yellow.
+- Income and expenses per day: the deferred expenses in yellow bars, which can be unticked.
+- The same in the PDF report. How often a purchase comes back is in the table of the deferred expenses.
+
+### Changed
+- Subscriptions paid with a deferred debit card are recognised again, apart from the recurring payments that count. A shop
+  is one of them after three months in a row at the same price, not two purchases at one price.
+
+### Checked
+- Deferred expenses through the app off-screen (deferred.mjs): 13/13. Possible duplicates: 16/16. Transfers: 18/18.
+- A year of real operations with deferred cards: every month's income, expenses, deferred total, charts and card debits, and
+  every day's deferred expenses, equal to sums made apart from the app, to the cent.
+- Unit 5844/5844. Integration 1520/1522, 2 skipped. Page 67/67. 0 compiler warnings.
+- End-to-end: 280/280 (WebView2). A first run stopped after 232 checks: WebView2's own processes crashed; not seen again.
+- Not run on a real Mac or Linux computer.

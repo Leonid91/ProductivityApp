@@ -187,6 +187,8 @@ export interface PeriodSummary {
   balance: number
   /** Bought in the period with a deferred debit card: in none of the other totals. */
   deferredExpenses: number
+  /** What they are made of, chart by chart (none without a deferred debit card). */
+  deferred?: { byCategory: Slice[]; byTopCategory: Slice[]; byBrand: Slice[]; recurringPie: Slice[]; tagPie: Slice[] }
   transfersOut: number
   transfersIn: number
   transactions: TransactionView[]

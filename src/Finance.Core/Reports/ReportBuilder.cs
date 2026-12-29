@@ -269,7 +269,7 @@ public static class ReportBuilder
                     x => OperationsTable(x, recurringOut, s, dateFormat, "", frequency: true)));
             if (deferred.Count > 0)
                 col.Item().EnsureSpace(SectionStart).Element(c => Section(c, "Deferred expenses", deferred.Count, s.DeferredExpenses, null, s, Palette.DeferredSoft,
-                    x => OperationsTable(x, deferred, s, dateFormat, "")));
+                    x => OperationsTable(x, deferred, s, dateFormat, "", frequency: true)));
             if (income.Count > 0)
                 col.Item().EnsureSpace(SectionStart).Element(c => Section(c, "Income", income.Count, s.Earnings, Monthly(s.Earnings), s, Palette.PositiveSoft,
                     x => OperationsTable(x, income, s, dateFormat, "", frequency: true)));
@@ -286,6 +286,14 @@ public static class ReportBuilder
         Pie(col, "Tags", o.PieShowAll ? s.TagPie : SummaryService.FoldPie(s.TagPie), s.Currency, "No tagged expenses in this period.");
         col.Item().ShowEntire().Element(c => SeriesBlock(c, s));
         col.Item().ShowEntire().Element(c => LinesBlock(c, s, operations, byCategory, o.TopLevelCategories));
+        if (s.Deferred is not { } later) return;
+        // What was bought with a deferred debit card, in the same charts: detail only, its debit is in the ones above.
+        var laterCategories = o.TopLevelCategories ? later.ByTopCategory : later.ByCategory;
+        Pie(col, "Deferred expenses per category", o.PieShowAll ? laterCategories : SummaryService.FoldPie(laterCategories), s.Currency);
+        Pie(col, "Deferred expenses per brand", o.BrandPieShowAll ? later.ByBrand : SummaryService.FoldPie(later.ByBrand), s.Currency);
+        Pie(col, "Deferred recurring payments & subscriptions", o.PieShowAll ? later.RecurringPie : SummaryService.FoldPie(later.RecurringPie), s.Currency, "No recurring payments in this period.");
+        Pie(col, "Deferred expenses per tag", o.PieShowAll ? later.TagPie : SummaryService.FoldPie(later.TagPie), s.Currency, "No tagged expenses in this period.");
+        col.Item().ShowEntire().Element(c => LinesBlock(c, s, operations, laterCategories, o.TopLevelCategories, deferred: true));
     }
 
     /// <summary>
@@ -566,6 +574,7 @@ public static class ReportBuilder
                 t.DefaultTextStyle(x => x.FontSize(7.5f));
                 Key(t, Palette.Positive, "Income");
                 Key(t, Palette.Negative, "Expenses");
+                if (s.Deferred is not null) Key(t, Palette.DeferredBar, "Deferred expenses");
             });
             col.Item().PaddingTop(6).Height(150).Svg(size => SvgCharts.Bars(s.Series, size.Width, size.Height, s.Currency));
         });
@@ -576,12 +585,12 @@ public static class ReportBuilder
     /// them at first: the five largest categories and their total. The legend gives every line's amount and the total of
     /// every expense.
     /// </summary>
-    private static void LinesBlock(IContainer container, PeriodSummary s, IReadOnlyList<TransactionView> operations, List<Slice> categories, bool topLevel)
+    private static void LinesBlock(IContainer container, PeriodSummary s, IReadOnlyList<TransactionView> operations, List<Slice> categories, bool topLevel, bool deferred = false)
     {
-        var lines = SvgCharts.CategoryLines(s, operations, categories, topLevel);
+        var lines = SvgCharts.CategoryLines(s, operations, categories, topLevel, deferred);
         container.Border(0.6f).BorderColor(Palette.Hairline).CornerRadius(8).Padding(12).Column(col =>
         {
-            col.Item().Text($"Expenses per category, per {lines.Unit}").SemiBold().FontSize(10);
+            col.Item().Text($"{(deferred ? "Deferred expenses" : "Expenses")} per category, per {lines.Unit}").SemiBold().FontSize(10);
             if (categories.Count == 0)
             {
                 col.Item().PaddingTop(10).Text("No expenses in this period.").FontColor(Palette.InkMuted);
@@ -593,7 +602,7 @@ public static class ReportBuilder
                 Key(t, Palette.Ink, "Five largest together", Formatting.Money(categories.Take(5).Sum(c => c.Amount), s.Currency));
                 for (var i = 0; i < Math.Min(5, categories.Count); i++)
                     Key(t, SvgCharts.SliceColor(i, categories[i].Key), categories[i].Label, Formatting.Money(categories[i].Amount, s.Currency));
-                t.Span("Every expense ").FontColor(Palette.InkSecondary);
+                t.Span(deferred ? "Every deferred expense " : "Every expense ").FontColor(Palette.InkSecondary);
                 t.Span(Formatting.Money(categories.Sum(c => c.Amount), s.Currency)).EnableFontFeature("tnum");
             });
             col.Item().PaddingTop(6).Height(170).Svg(size => SvgCharts.Lines(lines, size.Width, size.Height, s.Currency));

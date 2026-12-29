@@ -32,7 +32,7 @@ public static class RecurringDetector
     public static Dictionary<long, string> Detect(IReadOnlyList<Transaction> all)
     {
         var result = new Dictionary<long, string>();
-        var counted = all.Where(t => !t.Deferred && Categories.Get(t.CategoryId).Kind != CategoryKind.Transfer).ToList();
+        var counted = all.Where(t => Categories.Get(t.CategoryId).Kind != CategoryKind.Transfer).ToList();
 
         // A bill category is enough on its own, except for a known shop the bank filed under a bill heading
         // (an Amazon purchase under "Internet"): that one must come back like anything else.
@@ -55,6 +55,9 @@ public static class RecurringDetector
                 // Something else (a hairdresser, an online shop) must come back exactly once a month at a near-equal price.
                 if (!bill && (months.Any(m => m.Count() != 1) || Spread(series) > 1.06m)) continue;
                 if (perMonth > 2.5) continue;
+                // A deferred debit card pays for everything bought in a year: two purchases at one price are a coincidence, three
+                // months in a row are not.
+                if (!bill && series.Any(t => t.Deferred) && (months.Count < 3 || months.Max(m => m.Key) - months.Min(m => m.Key) != months.Count - 1)) continue;
                 var span = months.Max(m => m.Key) - months.Min(m => m.Key);
                 string frequency;
                 if (span >= 11 * (months.Count - 1))

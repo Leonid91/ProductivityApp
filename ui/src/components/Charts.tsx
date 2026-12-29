@@ -87,23 +87,26 @@ export const ExpensePie = memo(function ExpensePie({ title, slices, currency, em
 
 /**
  * Income and expenses per day (a period within a month) or per month: two bars side by side, income in green and
- * expenses in red, both drawn upwards. Either can be unticked.
+ * expenses in red, both drawn upwards; the purchases of a deferred debit card, when there are any, in yellow beside them.
+ * Each can be unticked.
  */
 export const IncomeExpenseBars = memo(function IncomeExpenseBars({ bars, unit, currency, keep }: { bars: Bar[]; unit: 'day' | 'month' | 'year'; currency: string; keep: string }) {
   useAmountsHidden()
   const theme = useTheme()
-  const [show, setShow] = useKept(keep, { income: true, expenses: true })
+  const [show, setShow] = useKept(keep, { income: true, expenses: true, deferred: true })
+  const later = bars.some((b) => b.deferred > 0)
   const per = unit === 'day' ? 'day' : unit === 'month' ? 'month' : 'year'
-  const max = Math.max(0, ...bars.map((b) => Math.max(show.expenses ? b.expenses : 0, show.income ? b.earnings : 0)))
-  const any = bars.some((b) => b.expenses > 0 || b.earnings > 0)
+  const max = Math.max(0, ...bars.map((b) => Math.max(show.expenses ? b.expenses : 0, show.income ? b.earnings : 0, later && show.deferred ? b.deferred : 0)))
+  const any = later || bars.some((b) => b.expenses > 0 || b.earnings > 0)
   // Every day of a month is on the axis, from the 1st to the last; longer series keep about twelve labels.
   const every = bars.length <= 31 ? 1 : Math.ceil(bars.length / 12)
   const tick = (i: number) => (every === 1 || i === 0 || (i + 1) % every === 0)
   const series = [
     ...(show.income ? [{ id: 'income', data: bars.map((b) => b.earnings), color: theme.palette.money.positive, label: 'Income', valueFormatter: (v: number | null) => (v === null ? '' : money(v, currency)) }] : []),
     ...(show.expenses ? [{ id: 'expenses', data: bars.map((b) => b.expenses), color: theme.palette.money.negative, label: 'Expenses', valueFormatter: (v: number | null) => (v === null ? '' : money(v, currency)) }] : []),
+    ...(later && show.deferred ? [{ id: 'deferred', data: bars.map((b) => b.deferred), color: theme.palette.chart.deferred, label: 'Deferred expenses', valueFormatter: (v: number | null) => (v === null ? '' : money(v, currency)) }] : []),
   ]
-  const box = (key: 'income' | 'expenses', label: string, color: string) => (
+  const box = (key: 'income' | 'expenses' | 'deferred', label: string, color: string) => (
     <FormControlLabel
       data-bars-choice={key}
       control={<Checkbox size="small" checked={show[key]} onChange={() => setShow({ ...show, [key]: !show[key] })} sx={{ p: 0.5, color, '&.Mui-checked': { color } }} />}
@@ -117,6 +120,7 @@ export const IncomeExpenseBars = memo(function IncomeExpenseBars({ bars, unit, c
         <Typography variant="subtitle1" sx={{ flex: 1 }}>Income and expenses per {per}</Typography>
         {box('income', 'Income', theme.palette.money.positive)}
         {box('expenses', 'Expenses', theme.palette.money.negative)}
+        {later && box('deferred', 'Deferred expenses', theme.palette.chart.deferred)}
       </Box>
       {!any || series.length === 0 ? (
         <Typography color="text.secondary" sx={{ py: 6, textAlign: 'center' }}>{!any ? 'No income or expenses' : 'Tick income or expenses'}</Typography>

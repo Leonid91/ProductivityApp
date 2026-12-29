@@ -21,7 +21,7 @@ interface Shown { total: boolean; selected: boolean; categories: string[] }
  * and the total (every expense), each ticked on or off; the selected total and the five largest categories are ticked
  * at first. The vertical scale follows the lines shown.
  */
-export const CategoryLines = memo(function CategoryLines({ keep, from, to, transactions, categories, topLevel, currency }: {
+export const CategoryLines = memo(function CategoryLines({ keep, from, to, transactions, categories, topLevel, currency, deferred = false }: {
   /** Where the choices are kept while the period is away from the screen. */
   keep: string
   from: string
@@ -32,6 +32,8 @@ export const CategoryLines = memo(function CategoryLines({ keep, from, to, trans
   /** Nested categories drawn as the first-level category they are in. */
   topLevel: boolean
   currency: string
+  /** The purchases of a deferred debit card instead of the expenses. */
+  deferred?: boolean
 }) {
   const theme = useTheme()
   const { category, settings } = useApp()
@@ -48,8 +50,8 @@ export const CategoryLines = memo(function CategoryLines({ keep, from, to, trans
     for (let depth = 0; c.parentId && depth < 64; depth++) c = category(c.parentId)
     return c.id
   }, [topLevel, category])
-  const expenses = useMemo(() => transactions.filter((t) => t.amount < 0 && !t.deferred && category(t.categoryId).kind !== 'transfer')
-    .map((t) => ({ date: t.date, spent: -t.amount, line: groupOf(t.categoryId) })), [transactions, category, groupOf])
+  const expenses = useMemo(() => transactions.filter((t) => (deferred ? t.deferred : !t.deferred && t.amount < 0 && category(t.categoryId).kind !== 'transfer'))
+    .map((t) => ({ date: t.date, spent: -t.amount, line: groupOf(t.categoryId) })), [transactions, category, groupOf, deferred])
   const { unit, points: axis, total, selectedTotal, lines: byCategory } = useMemo(() => categoryLines(expenses, from, to, shown.categories), [expenses, from, to, shown.categories])
 
   const lines = categories.map((c, i) => ({ c, color: sliceColor(palette, other, c, i) })).filter((x) => on.has(x.c.key))
@@ -82,8 +84,8 @@ export const CategoryLines = memo(function CategoryLines({ keep, from, to, trans
   )
 
   return (
-    <Box data-category-lines sx={{ border: 1, borderColor: 'divider', borderRadius: '18px', p: 2.5, pb: 1.5, bgcolor: 'background.paper' }}>
-      <Typography variant="subtitle1">Expenses per category, per {unit}</Typography>
+    <Box data-category-lines={deferred ? 'deferred' : ''} sx={{ border: 1, borderColor: 'divider', borderRadius: '18px', p: 2.5, pb: 1.5, bgcolor: 'background.paper' }}>
+      <Typography variant="subtitle1">{deferred ? 'Deferred expenses' : 'Expenses'} per category, per {unit}</Typography>
       {categories.length === 0 ? (
         <Typography color="text.secondary" sx={{ py: 6, textAlign: 'center' }}>No expenses</Typography>
       ) : (

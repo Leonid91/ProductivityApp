@@ -83,6 +83,64 @@ public sealed class ImportServiceDeferredCardsTests : IDisposable
     }
 
     [Fact]
+    public async Task Summarize_January_DetailsThePurchasesByCategoryAndByBrand()
+    {
+        await ImportedAsync();
+
+        var charts = Month(January).Deferred;
+
+        Assert.NotNull(charts);
+        Assert.Equal([35.50m, 20m, 12m], charts.ByCategory.Select(s => s.Amount));
+        Assert.Equal([35.50m, 20m, 12m], charts.ByBrand.Select(s => s.Amount));
+        Assert.Equal((67.50m, 1d), (charts.ByTopCategory.Sum(s => s.Amount), Math.Round(charts.ByTopCategory.Sum(s => s.Share), 9)));
+    }
+
+    [Fact]
+    public async Task Summarize_January_LeavesThePurchasesOutOfTheChartsOfTheExpenses()
+    {
+        await ImportedAsync();
+
+        var january = Month(January);
+
+        Assert.Equal([300m, 19.99m], january.ByBrand.Select(s => s.Amount));
+    }
+
+    [Fact]
+    public async Task Summarize_TaggedPurchase_IsInTheDeferredTagsOnly()
+    {
+        await ImportedAsync();
+        var tags = new TagService(_store.Db);
+        var tag = tags.Create("Books", null);
+        tags.SetOperationTags(_store.Db.AllTransactions().Single(t => t.RawLabel == "CB LIBRAIRIE DU PORT" && t.Deferred).Id, [tag.Id]);
+
+        var january = Month(January);
+
+        Assert.Equal([("Books", 20m)], january.Deferred!.TagPie.Select(s => (s.Label, s.Amount)));
+        Assert.Empty(january.TagPie);
+    }
+
+    [Fact]
+    public async Task Summarize_SubscriptionPaidByTheCard_IsInTheDeferredRecurringPaymentsOnly()
+    {
+        await ImportedAsync();
+        var purchase = _store.Db.AllTransactions().Single(t => t.RawLabel == "CB PHARMACIE DU LAC");
+        _store.Transactions.Update(purchase.Id, new TransactionInput("2026-02-10", -8.50m, "Example Stream", "subscriptions", purchase.AccountId, null));
+
+        var february = Month(February);
+
+        Assert.Equal([("Example Stream", 8.50m)], february.Deferred!.RecurringPie.Select(s => (s.Label, s.Amount)));
+        Assert.Equal(0m, february.RecurringExpenses);
+    }
+
+    [Fact]
+    public void Summarize_AccountWithoutADeferredCard_HasNoDeferredCharts()
+    {
+        _store.Enter(_store.AddAccount(), "2026-01-05", -10m, "Bakery", "groceries");
+
+        Assert.Null(_store.Summarize(January, new(2026, 1, 31)).Deferred);
+    }
+
+    [Fact]
     public async Task Summarize_January_GivesThePurchasesOfEachDay()
     {
         await ImportedAsync();

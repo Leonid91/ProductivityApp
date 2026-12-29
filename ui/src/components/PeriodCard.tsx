@@ -309,7 +309,8 @@ const Body = memo(function Body({ summary, view, keep, currency, granularity, on
   // The tables (statements) or the rows of charts (analytics) appear one at a time, paced to the screen (see pace),
   // after the lines of the one above them.
   const end = useRef<HTMLDivElement>(null)
-  const step = useStepper(6, `${view}:${summary.from}:${summary.to}`, end)
+  const later = summary.deferred
+  const step = useStepper(view === 'analytics' && later ? 9 : 6, `${view}:${summary.from}:${summary.to}`, end)
   // (Only the tables of a bank need its operations split, once the first of them appears: every bank together has none.)
   const last = useRef<Split | null>(null)
   const splitting = tables && view === 'statements' && step > 1
@@ -362,7 +363,7 @@ const Body = memo(function Body({ summary, view, keep, currency, granularity, on
           {step > 3 && deferred.length > 0 && (
             <Section id="deferred" foldKey={`t:${keep}:deferred`} tint={theme.palette.money.deferredSoft} icon={<Glyph icon={CreditScore} />} title="Deferred expenses" count={deferred.length}
               total={`${money(summary.deferredExpenses, currency)} ${per}`} totalColor={theme.palette.money.deferred}>
-              <TransactionTable keep={keep + ':deferred'} transactions={deferred} currency={currency} paged onEdit={onEdit} noun="deferred expense" />
+              <TransactionTable keep={keep + ':deferred'} transactions={deferred} currency={currency} paged onEdit={onEdit} frequency noun="deferred expense" />
             </Section>
           )}
           {step > 4 && income.length > 0 && (
@@ -400,6 +401,26 @@ const Body = memo(function Body({ summary, view, keep, currency, granularity, on
           </Box>}
           {step > 5 && <Box sx={{ mt: 1.5 }}>
             <c.CategoryLines keep={`${keep}:lines:${topLevel}`} from={summary.from} to={summary.to} transactions={summary.transactions} categories={topLevel ? summary.byTopCategory : summary.byCategory} topLevel={topLevel} currency={currency} />
+          </Box>}
+          {/* What was bought with a deferred debit card, in the same charts: detail only, its debit is in the ones above. */}
+          {later && step > 6 && <Box data-deferred-charts sx={{ mt: 4 }}>
+            <div className="p-section-head">
+              <div className="p-section-icon"><Glyph icon={CreditScore} /></div>
+              <h6 className="p-h6">Deferred expenses</h6>
+              <span style={{ flex: 1 }} />
+              <p className="p-body1 tnum p-section-total" style={{ backgroundColor: theme.palette.money.deferredSoft, color: theme.palette.money.deferred }}>{money(summary.deferredExpenses, currency)} {per}</p>
+            </div>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mt: 1.5, alignItems: 'flex-start' }}>
+              <c.ExpensePie title="Deferred expenses per category" slices={fold(topLevel ? later.byTopCategory : later.byCategory)} currency={currency} />
+              <c.ExpensePie title="Deferred expenses per brand" slices={fold(later.byBrand, showAllBrands)} currency={currency} />
+            </Box>
+          </Box>}
+          {later && step > 7 && <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mt: 1.5, alignItems: 'flex-start' }}>
+            <c.ExpensePie title="Deferred recurring payments & subscriptions" slices={fold(later.recurringPie)} currency={currency} empty="No recurring payments" />
+            <c.ExpensePie title="Deferred expenses per tag" slices={fold(later.tagPie)} currency={currency} empty="No tagged expenses" />
+          </Box>}
+          {later && step > 8 && <Box sx={{ mt: 1.5 }}>
+            <c.CategoryLines deferred keep={`${keep}:deferred-lines:${topLevel}`} from={summary.from} to={summary.to} transactions={summary.transactions} categories={topLevel ? later.byTopCategory : later.byCategory} topLevel={topLevel} currency={currency} />
           </Box>}
         </Box>
       )}

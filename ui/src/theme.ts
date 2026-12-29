@@ -10,7 +10,7 @@ export const otherSlice = { light: '#a3a29c', dark: '#6f6e69' }
 declare module '@mui/material/styles' {
   interface Palette {
     surface: { base: string; raised: string; sunken: string; hover: string }
-    chart: { series: string[]; other: string; grid: string; axis: string }
+    chart: { series: string[]; other: string; grid: string; axis: string; /** The bars of the purchases of a deferred debit card. */ deferred: string }
     /** deferred: bought with a deferred debit card, in yellow. */
     money: { positive: string; negative: string; zero: string; deferred: string; deferredSoft: string; expenseSoft: string; incomeSoft: string; positiveStrong: string; negativeStrong: string }
     /** Money going to or coming from outside the imported accounts. */
@@ -18,7 +18,7 @@ declare module '@mui/material/styles' {
   }
   interface PaletteOptions {
     surface?: { base: string; raised: string; sunken: string; hover: string }
-    chart?: { series: string[]; other: string; grid: string; axis: string }
+    chart?: { series: string[]; other: string; grid: string; axis: string; deferred: string }
     money?: { positive: string; negative: string; zero: string; deferred: string; deferredSoft: string; expenseSoft: string; incomeSoft: string; positiveStrong: string; negativeStrong: string }
     outside?: string
   }
@@ -51,6 +51,7 @@ export function makeTheme(mode: 'light' | 'dark'): Theme {
         other: dark ? otherSlice.dark : otherSlice.light,
         grid: dark ? '#2b2b29' : '#ecebe7',
         axis: dark ? '#8f8e88' : '#7a7974',
+        deferred: dark ? '#f5cd3d' : '#eab308',
       },
       // Summary boxes: expenses faintly red, earnings faintly green, the balance more strongly in the colour of its sign.
       money: dark

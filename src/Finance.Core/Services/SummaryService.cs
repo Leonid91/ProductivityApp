@@ -31,6 +31,12 @@ public sealed record TransactionView(
 /// </summary>
 public sealed record PeriodBalance(string From, string To, string Title, decimal Expenses, decimal Earnings, decimal Balance);
 
+/// <summary>
+/// What the purchases of a deferred debit card are made of, in the same charts as the expenses. Refunds taken off the debit
+/// are taken off their category and their brand.
+/// </summary>
+public sealed record DeferredSpending(List<Slice> ByCategory, List<Slice> ByTopCategory, List<Slice> ByBrand, List<Slice> RecurringPie, List<Slice> TagPie);
+
 public sealed record PeriodSummary
 {
     public required string From { get; init; }
@@ -46,6 +52,8 @@ public sealed record PeriodSummary
     /// card's debit of the following month counts.
     /// </summary>
     public decimal DeferredExpenses { get; init; }
+    /// <summary>The charts of <see cref="DeferredExpenses"/>; null without any purchase of a deferred debit card.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public DeferredSpending? Deferred { get; init; }
     /// <summary>Money moved between own accounts, left out of expenses and earnings.</summary>
     public required decimal TransfersOut { get; init; }
     public required decimal TransfersIn { get; init; }
@@ -590,19 +598,8 @@ public sealed class SummaryService(Database db)
 
         var (series, unit) = Series(listed, from, to, g);
 
-        // Tags: each tagged expense once, in the slice of its whole set of tags.
-        var tagged = new Dictionary<string, (string Label, decimal Amount)>(StringComparer.Ordinal);
-        foreach (var t in txs)
-        {
-            if (t.Amount >= 0 || Categories.Get(t.CategoryId).Kind == CategoryKind.Transfer) continue;
-            var set = tags.Of(t.Id, t.CategoryId).Where(tags.ById.ContainsKey).ToArray();
-            if (set.Length == 0) continue;
-            var key = string.Join('+', set);
-            var label = string.Join(" + ", set.Select(id => tags.ById[id]).OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).Select(x => x.Name));
-            var prev = tagged.GetValueOrDefault(key, (Label: label, Amount: 0m));
-            tagged[key] = (label, prev.Amount - t.Amount);
-        }
-        var tagSlices = Slices(tagged.Select(kv => (kv.Key, kv.Value.Label, kv.Value.Amount)), tagged.Values.Sum(x => x.Amount));
+        var tagSlices = TagSlices(txs.Where(t => t.Amount < 0 && Categories.Get(t.CategoryId).Kind != CategoryKind.Transfer), tags);
+        var deferred = listed.Where(t => t.Deferred).ToList();
 
         return new PeriodSummary
         {
@@ -614,7 +611,8 @@ public sealed class SummaryService(Database db)
             Expenses = expenses,
             Earnings = earnings,
             Balance = earnings - expenses,
-            DeferredExpenses = -listed.Where(t => t.Deferred).Sum(t => t.Amount),
+            DeferredExpenses = -deferred.Sum(t => t.Amount),
+            Deferred = DeferredCharts(deferred, recurring, tags),
             TransfersOut = transfersOut,
             TransfersIn = transfersIn,
             // Operations without a rate for their day are listed too, in their own currency (outside every total).
@@ -699,6 +697,39 @@ public sealed class SummaryService(Database db)
             start = end.AddDays(1);
         }
         return parts;
+    }
+
+    /// <summary>Tags: each tagged expense once, in the slice of its whole set of tags.</summary>
+    private static List<Slice> TagSlices(IEnumerable<Transaction> spent, TagIndex tags)
+    {
+        var tagged = new Dictionary<string, (string Label, decimal Amount)>(StringComparer.Ordinal);
+        foreach (var t in spent)
+        {
+            var set = tags.Of(t.Id, t.CategoryId).Where(tags.ById.ContainsKey).ToArray();
+            if (set.Length == 0) continue;
+            var key = string.Join('+', set);
+            var label = string.Join(" + ", set.Select(id => tags.ById[id]).OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).Select(x => x.Name));
+            var prev = tagged.GetValueOrDefault(key, (Label: label, Amount: 0m));
+            tagged[key] = (label, prev.Amount - t.Amount);
+        }
+        return Slices(tagged.Select(kv => (kv.Key, kv.Value.Label, kv.Value.Amount)), tagged.Values.Sum(x => x.Amount));
+    }
+
+    /// <summary>What the purchases of a deferred debit card are made of; null when there are none.</summary>
+    private static DeferredSpending? DeferredCharts(List<Transaction> purchases, Dictionary<long, string> recurring, TagIndex tags)
+    {
+        if (purchases.Count == 0) return null;
+        List<Slice> By(IEnumerable<Transaction> of, Func<Transaction, string> key, Func<Transaction, string> label)
+        {
+            var parts = of.GroupBy(key, StringComparer.OrdinalIgnoreCase).Select(g => (g.Key, Label: label(g.First()), Amount: -g.Sum(t => t.Amount))).Where(x => x.Amount > 0).ToList();
+            return Slices(parts, parts.Sum(x => x.Amount));
+        }
+        return new DeferredSpending(
+            By(purchases, t => t.CategoryId, t => Categories.Get(t.CategoryId).Name),
+            By(purchases, t => Categories.Root(t.CategoryId).Id, t => Categories.Root(t.CategoryId).Name),
+            By(purchases, t => t.Brand, t => t.Brand),
+            By(purchases.Where(t => recurring.ContainsKey(t.Id)), t => t.Brand, t => t.Brand),
+            TagSlices(purchases, tags));
     }
 
     private static List<Slice> Slices(IEnumerable<(string Key, string Label, decimal Amount)> items, decimal total) =>
