@@ -2228,3 +2228,14 @@ real app with `tools/e2e/perf.mjs`.
 - End-to-end: 280/280 (WebView2). Start and end cash 11/11 (balances.mjs). Deferred expenses 14/14. Transfers 18/18.
   Possible duplicates 16/16.
 - Not run on a real Mac or Linux computer.
+
+## December 31st, 2026 - Missing balance said on hover - Commit 79
+
+### Changed
+- Transfers over time: pointing at an amber start or end cash says "Not in files, counted from 0". Nothing is written under
+  the diagram any more. The PDF report keeps its line, nothing can be pointed at there.
+
+### Checked
+- Unit 5922/5922. Integration 1592/1594, 2 skipped. Page 67/67. 0 compiler warnings.
+- End-to-end: start and end cash 13/13 (balances.mjs, WebView2). The other end-to-end checks were not run again.
+- Not run on a real Mac or Linux computer.

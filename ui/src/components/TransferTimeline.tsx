@@ -1,8 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Box, Dialog, IconButton, Typography, useTheme } from '@mui/material'
+import { Box, Dialog, IconButton, Tooltip, Typography, useTheme } from '@mui/material'
 import OpenInFull from '@mui/icons-material/OpenInFullRounded'
 import Close from '@mui/icons-material/CloseRounded'
-import WarningAmber from '@mui/icons-material/WarningAmberRounded'
 import type { TimelineEvent, TimelineLane, TransferTimeline as Timeline } from '../api'
 import { useApp } from '../AppContext'
 import { formatDate, money, moneyBeside, monthName, parts, plural, useMoney } from '../format'
@@ -313,10 +312,11 @@ function Drawing({ t, currency, fit: fitted = false, big = false }: { t: Timelin
   const signed = (v: number) => (v > 0 ? theme.palette.money.positive : v < 0 ? theme.palette.money.negative : theme.palette.text.primary)
   const cash = (at: 'start' | 'end') => (l: TimelineLane) => l.cash && {
     text: money(l.cash[at], l.cash.currency),
+    hint: l.cash.known ? '' : 'Not in files, counted from 0',
     color: !l.cash.known ? theme.palette.warning.main : l.cash[at] < 0 ? theme.palette.money.negative : theme.palette.text.primary,
   }
   const columns = [
-    { key: 'net', head: 'Net moved', cell: (l: TimelineLane) => ({ text: money(l.net, currency, { sign: true }), color: signed(l.net) }) },
+    { key: 'net', head: 'Net moved', cell: (l: TimelineLane) => ({ text: money(l.net, currency, { sign: true }), color: signed(l.net), hint: '' }) },
     { key: 'start', head: 'Start cash', cell: cash('start') },
     { key: 'end', head: 'End cash', cell: cash('end') },
   ].map((c) => {
@@ -375,10 +375,12 @@ function Drawing({ t, currency, fit: fitted = false, big = false }: { t: Timelin
         <g key={c.key}>
           <text x={at + c.width / 2} y={24} fontSize={11.5} fontWeight={650} fill={theme.palette.text.secondary} textAnchor="middle">{c.head}</text>
           {c.cells.map((v, i) => v && (
-            <g key={'v' + t.lanes[i].id}>
-              <rect x={at} y={lay.laneY[i] - 15} width={c.width} height={30} rx={9} fill={color(i)} fillOpacity={dark ? 0.2 : 0.14} />
-              <text {...{ [`data-timeline-${c.key}`]: '' }} x={at + c.width / 2} y={lay.laneY[i] + 4.5} fontSize={12.5} fontWeight={700} fill={v.color} textAnchor="middle" className="tnum">{v.text}</text>
-            </g>
+            <Tooltip key={'v' + t.lanes[i].id} title={v.hint} enterDelay={100} placement="top">
+              <g {...(v.hint && { 'data-timeline-hint': '', style: { pointerEvents: 'auto' as const } })}>
+                <rect x={at} y={lay.laneY[i] - 15} width={c.width} height={30} rx={9} fill={color(i)} fillOpacity={dark ? 0.2 : 0.14} />
+                <text {...{ [`data-timeline-${c.key}`]: '' }} x={at + c.width / 2} y={lay.laneY[i] + 4.5} fontSize={12.5} fontWeight={700} fill={v.color} textAnchor="middle" className="tnum">{v.text}</text>
+              </g>
+            </Tooltip>
           ))}
         </g>
       )
@@ -477,11 +479,6 @@ export function TransferTimelineChart({ timeline: t, currency, fit = false }: { 
       {t.lost != null && <Legend data-total="lost" label="Lost to exchange and fees" value={money(t.lost, currency)} />}
     </Box>
   )
-  const unknown = !fit && t.countedFromZero.length > 0 && (
-    <Typography data-timeline-unknown variant="body2" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 1.5, color: 'warning.main' }}>
-      <WarningAmber sx={{ fontSize: 18 }} />Balance not in the files, counted from 0: {t.countedFromZero.join(', ')}
-    </Typography>
-  )
   return (
     <Box data-transfer-timeline sx={{ position: 'relative', border: 1, borderColor: 'divider', borderRadius: '18px', p: 2.5, bgcolor: 'background.paper' }}>
       <Typography variant="subtitle1">Transfers over time</Typography>
@@ -489,7 +486,6 @@ export function TransferTimelineChart({ timeline: t, currency, fit = false }: { 
       {t.lanes.length === 0
         ? <Typography color="text.secondary" sx={{ py: 5, textAlign: 'center' }}>No transfers in this period</Typography>
         : <Drawing t={t} currency={currency} fit={fit} />}
-      {unknown}
       {/* After the drawing (the drawing is the first picture of the card), shown at its top right. */}
       {!fit && t.lanes.length > 0 && (
         <IconButton data-timeline-whole aria-label="Full screen" size="small" onClick={() => setWhole(true)} sx={{ position: 'absolute', top: 14, right: 14 }}><OpenInFull fontSize="small" /></IconButton>
@@ -503,7 +499,6 @@ export function TransferTimelineChart({ timeline: t, currency, fit = false }: { 
             </Box>
             {totals}
             <Drawing t={t} currency={currency} big />
-            {unknown}
           </Box>
         </Dialog>
       )}

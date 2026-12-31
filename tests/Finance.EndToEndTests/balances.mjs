@@ -1,6 +1,6 @@
 // End-to-end check of the balance of each account in "Transfers over time", off-screen: after "Net moved", the balance at the
 // start of the period and at its end, for a Canadian bank and a French one with a deferred debit card. One account's file gives
-// no balance: it is counted from 0, and named.
+// no balance: it is counted from 0, and pointing at its amounts says so.
 //
 //   node tests/Finance.EndToEndTests/balances.mjs <ProductivityApp.exe> <output folder>
 import { mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
@@ -70,6 +70,20 @@ const drawn = (period) => p.eval(`(() => {
   return { heads: heads.join(', '), inside: cells.every(([t, b]) => t.left >= b.left && t.right <= b.right && b.right <= card.right),
     apart: cells.every(([, a], i) => cells.every(([, b], j) => i === j || a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)) }
 })()`)
+/** What is said when the mouse is on an amount of an account. */
+const pointAt = async (period, account, key) => {
+  const at = await p.eval(`(() => {
+    const c = document.querySelectorAll('section')[${period}].querySelector('[data-transfer-timeline]')
+    const i = [...c.querySelectorAll('[data-timeline-lane]')].findIndex((e) => e.dataset.timelineLane === '${account}')
+    const r = c.querySelectorAll('[data-timeline-${key}]')[i].getBoundingClientRect()
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+  })()`)
+  await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 })
+  await sleep(500)
+  await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at })
+  await sleep(700)
+  return p.eval(`document.querySelector('[role=tooltip]')?.textContent ?? ''`)
+}
 const show = async (period) => {
   await p.waitFor(`document.querySelectorAll('section')[${period}]?.querySelector('[data-transfer-timeline] svg') != null`, 20000, 'the diagram')
   await p.eval(`document.querySelectorAll('section')[${period}].querySelector('[data-transfer-timeline]').scrollIntoView({ block: 'center' })`)
@@ -104,8 +118,9 @@ try {
   check('last month, no balance in the file: counted from 0', last.Savings === '+300.00 0.00 300.00', last.Savings)
   const look = await drawn(1)
   check('Start cash then End cash after Net moved, each amount in its box', look.heads === 'Net moved, Start cash, End cash' && look.inside && look.apart, JSON.stringify(look))
-  const said = await p.eval(`document.querySelectorAll('section')[1].querySelector('[data-timeline-unknown]')?.textContent`)
-  check('the account without a balance is named', said === 'Balance not in the files, counted from 0: Savings', said)
+  check('nothing written under the diagram', !(await p.eval(`document.querySelectorAll('section')[1].querySelector('[data-transfer-timeline]').textContent`)).includes('counted from 0'))
+  const known = await pointAt(1, 'Chequing', 'end'), unknown = [await pointAt(1, 'Savings', 'start'), await pointAt(1, 'Savings', 'end')]
+  check('pointed at, an amount no file gives says so in a few words, the others say nothing', known === '' && unknown.every((said) => said === 'Not in files, counted from 0'), JSON.stringify({ known, unknown }))
   await shot('1-month.png')
   await show(0)
   const now_ = await columns(0)
@@ -116,6 +131,9 @@ try {
   await p.click('section:nth-of-type(2) [data-timeline-whole], section [data-timeline-whole]')
   await p.waitFor(`document.querySelector('[data-timeline-dialog] [data-timeline-end]') !== null`, 8000, 'the whole screen')
   await sleep(700)
+  await p.eval(`document.querySelector('[data-timeline-dialog] [data-timeline-hint]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`)
+  await sleep(700)
+  check('the same on the whole screen', await p.eval(`document.querySelector('[role=tooltip]')?.textContent`) === 'Not in files, counted from 0')
   await shot('3-whole-screen.png')
   await p.click('[data-timeline-dialog] [aria-label="Close"]')
   await p.waitFor(`document.querySelector('[data-timeline-dialog]') === null`, 8000, 'closed')

@@ -173,8 +173,6 @@ export interface TimelineEvent {
 export interface TransferTimeline {
   unit: 'day' | 'week' | 'month' | 'year'; slots: string[]; lanes: TimelineLane[]; banks: TimelineBank[]; events: TimelineEvent[]
   count: number; inside: number; between: number; sentOutside: number; receivedOutside: number; lost: number | null
-  /** The accounts whose balance is in no file. */
-  countedFromZero: string[]
 }
 
 export interface Flow { from: string; to: string; amount: number; fromOutside: boolean; toOutside: boolean; count: number }

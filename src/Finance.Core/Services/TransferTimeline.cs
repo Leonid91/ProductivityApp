@@ -59,8 +59,8 @@ public sealed record TransferTimeline(string Unit, List<string> Slots, List<Time
 {
     public const string OutsideId = "__outside";
 
-    /// <summary>The accounts whose balance is in no file.</summary>
-    public IReadOnlyList<string> CountedFromZero => [.. Lanes.Where(l => l.Cash is { Known: false }).Select(l => l.Title ?? l.Name)];
+    /// <summary>The accounts whose balance is in no file (named in the PDF report; the screen says it on their amounts).</summary>
+    [JsonIgnore] public IReadOnlyList<string> CountedFromZero => [.. Lanes.Where(l => l.Cash is { Known: false }).Select(l => l.Title ?? l.Name)];
 
     public static readonly TransferTimeline Empty = new("day", [], [], [], [], 0, 0, 0, 0, 0, null);
 
