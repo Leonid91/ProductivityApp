@@ -199,4 +199,13 @@ public sealed class ReportBuilderTests : IDisposable
     [Fact]
     public void Build_NoViewChosen_Throws() =>
         Assert.Throws<ArgumentException>(() => ReportBuilder.Build(March(), "dd MMMM yyyy", Made, new ReportBuilder.Options(), new ReportBuilder.Parts(false, false, false, false)));
+
+    [Fact]
+    public async Task Build_MonthReport_GoesFromTheStartToTheEndAndSaysWhatIsNotInTheFiles()
+    {
+        var text = await TextOf(ReportBuilder.Build(March(), "DD month YYYY", Made));
+
+        Assert.Contains("01 March 2026 31 March 2026", text);
+        Assert.Contains("counted from 0", text);
+    }
 }

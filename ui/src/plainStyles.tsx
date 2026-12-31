@@ -39,6 +39,15 @@ function css(t: Theme): string {
 .p-totals .p-ratio{grid-column:3}
 .p-totals .p-deferred{grid-column:2}
 .p-totals .p-ratio .p-stat-value,.p-totals .p-deferred .p-stat-value{font-size:21px}
+.p-held{grid-column:1/-1;border:1px solid ${p.divider};border-radius:18px;padding:${t.spacing(1.75)} ${t.spacing(2.5)}}
+.p-held-line{display:flex;align-items:flex-end;gap:${t.spacing(3)}}
+.p-held .p-stat-value{font-size:21px;white-space:nowrap}
+.p-held-move{flex:1;min-width:0;text-align:center}
+.p-held-change{font-weight:650;white-space:nowrap}
+.p-held-arrow{position:relative;height:12px;margin-bottom:${t.spacing(0.5)}}
+.p-held-arrow:before{content:"";position:absolute;left:0;right:8px;top:5px;height:2px;border-radius:1px;background:currentColor}
+.p-held-arrow:after{content:"";position:absolute;right:0;top:0;border-style:solid;border-width:6px 0 6px 10px;border-color:transparent transparent transparent currentColor}
+.p-held-unknown{display:flex;align-items:center;gap:${t.spacing(0.75)};margin-top:${t.spacing(1)};color:${p.warning.main}}
 .p-fold-head{cursor:pointer}
 .p-fold-button{display:inline-grid;place-items:center;align-self:center;flex:0 0 30px;width:30px;height:30px;padding:0;border:0;border-radius:9px;background:none;color:${p.text.secondary};cursor:pointer}
 .p-fold-button:hover{background-color:${p.action.hover};color:${p.text.primary}}

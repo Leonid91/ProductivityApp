@@ -151,4 +151,19 @@ public sealed class DatabaseMigrationTests : IDisposable
 
         Assert.Equal((-30m, false), (kept.Amount, kept.Deferred));
     }
+
+    [Fact]
+    public void Constructor_Version22_KeepsTheStatementsAndTheirBalances()
+    {
+        Opened(db =>
+        {
+            var account = db.AddAccount(new Account { Name = "Current", Currency = "EUR", BankId = db.AddBank(new Bank { Name = "Northwind Bank" }) });
+            return db.AddStatement(new StatementRecord { AccountId = account, FileName = "march.csv", FileHash = "h", PeriodEnd = new(2026, 3, 31), ClosingBalance = 80m, Method = "CSV" });
+        });
+        AsEarlierVersion("ALTER TABLE statements DROP COLUMN closing_day; PRAGMA user_version = 22;");
+
+        var kept = Assert.Single(Opened(db => db.Statements()));
+
+        Assert.Equal((80m, new DateOnly(2026, 3, 31), null), (kept.ClosingBalance, kept.PeriodEnd, kept.ClosingDay));
+    }
 }

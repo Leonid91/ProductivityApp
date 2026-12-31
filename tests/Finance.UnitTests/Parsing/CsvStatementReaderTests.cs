@@ -408,4 +408,73 @@ public class CsvStatementReaderTests
 
         Assert.Equal("EUR", result.Currency);
     }
+
+    private const string FrenchLines = "Date;Libelle;Debit;Credit\n04/11/2025;Boulangerie Exemple;-4,50;\n03/11/2025;Salaire Exemple;;1500,00\n";
+
+    /// <summary>The balance of the day the file was made, as banks write it above the operations.</summary>
+    [Theory]
+    [InlineData("Solde au 05/11/2025 1 234,56 €\n")]
+    [InlineData("Solde au 05/11/2025 : 1 234,56 EUR\n")]
+    [InlineData("Solde au 05/11/2025;1234,56\n")]
+    [InlineData("Solde au;05/11/2025;1 234,56\n")]
+    [InlineData("Solde comptable au 5 novembre 2025;1234,56\n")]
+    [InlineData("Date;05/11/2025\nSolde (EUROS);1234,56\n")]
+    [InlineData("Telechargement du 05/11/2025\nSolde;1234,56\n")]
+    public void Parse_BalanceOfTheDayAboveTheOperations_IsTheClosingBalanceOfThatDay(string above)
+    {
+        var result = CsvStatementReader.Parse(Encoding.UTF8.GetBytes(above + FrenchLines), "export.csv", "EUR", format: DateFormat.DayMonthYear);
+
+        Assert.Equal((null, 1234.56m, new DateOnly(2025, 11, 5)), (result.OpeningBalance, result.ClosingBalance, result.ClosingDay));
+        Assert.Equal((2, VerificationStatus.NoBalances), (result.Rows.Count, result.Status));
+    }
+
+    [Theory]
+    [InlineData("Solde au 05/11/2025 : 960,00 EUR")]
+    [InlineData("Solde au 05/11/2025;960,00")]
+    [InlineData("Solde au 05/11/2025;960")]
+    public void Parse_BalanceWrittenAnotherWayThanTheOperations_IsReadItsOwnWay(string above)
+    {
+        var result = CsvStatementReader.Parse(Encoding.UTF8.GetBytes(above + "\nDate;Libelle;Montant\n04/11/2025;Boulangerie Exemple;-4.50\n03/11/2025;Librairie Exemple;-20.00\n"), "export.csv", "EUR",
+            format: DateFormat.DayMonthYear);
+
+        Assert.Equal((960.00m, -20.00m), (result.ClosingBalance, result.Rows[0].Amount));
+    }
+
+    [Theory]
+    [InlineData("Solde au 02/11/2025;-12,30\n", -12.30)]
+    [InlineData("Solde au 03/11/2025 : 100,00\n", 100)]
+    public void Parse_BalanceBeforeTheOperationsAboveThem_IsTheOpeningBalance(string above, decimal opening)
+    {
+        var result = CsvStatementReader.Parse(Encoding.UTF8.GetBytes(above + FrenchLines), "export.csv", "EUR", format: DateFormat.DayMonthYear);
+
+        Assert.Equal((opening, null), (result.OpeningBalance, result.ClosingBalance));
+    }
+
+    [Fact]
+    public void Parse_OnlyTheMoneyAvailable_IsNoBalance()
+    {
+        var result = CsvStatementReader.Parse(Encoding.UTF8.GetBytes("Solde disponible;2234,56\n" + FrenchLines), "export.csv", "EUR", format: DateFormat.DayMonthYear);
+
+        Assert.Equal((null, null), (result.OpeningBalance, result.ClosingBalance));
+    }
+
+    [Fact]
+    public void Parse_OperationNamedAsABalance_StaysAnOperation()
+    {
+        const string csv = "Libelle;Date;Montant\nSOLDE DE TOUT COMPTE;03/11/2025;1500,00\nBoulangerie Exemple;04/11/2025;-4,50\n";
+
+        var result = CsvStatementReader.Parse(Encoding.UTF8.GetBytes(csv), "export.csv", "EUR", format: DateFormat.DayMonthYear);
+
+        Assert.Equal((2, null, null), (result.Rows.Count, result.OpeningBalance, result.ClosingBalance));
+    }
+
+    [Fact]
+    public void Parse_BalanceOnTheLastLineOfEachDayOnly_CountsTheOthersFromIt()
+    {
+        const string csv = "Date,Description,Amount,Balance\n2026-02-05,Bus,-3.00,\n2026-02-03,Bakery,-5.00,85.00\n2026-02-03,Bookshop,-10.00,\n";
+
+        var result = CsvStatementReader.Parse(Encoding.UTF8.GetBytes(csv), "export.csv", "CAD");
+
+        Assert.Equal((100.00m, 82.00m), (result.OpeningBalance, result.ClosingBalance));
+    }
 }

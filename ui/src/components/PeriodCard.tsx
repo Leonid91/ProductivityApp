@@ -10,7 +10,8 @@ import Payments from '@mui/icons-material/PaymentsRounded'
 import AccountBalance from '@mui/icons-material/AccountBalanceOutlined'
 import Public from '@mui/icons-material/PublicRounded'
 import CurrencyExchange from '@mui/icons-material/CurrencyExchangeRounded'
-import { api, globalTransactions, type Category, type Conversion, type ConversionLine, type Granularity, type PeriodReport, type PeriodSummary, type SalaryPer, type SalaryRate, type TransactionView } from '../api'
+import WarningAmber from '@mui/icons-material/WarningAmberRounded'
+import { api, globalTransactions, type BalanceChange, type Category, type Conversion, type ConversionLine, type Granularity, type PeriodReport, type PeriodSummary, type SalaryPer, type SalaryRate, type TransactionView } from '../api'
 import { useApp } from '../AppContext'
 import { numberText } from '../currency'
 import { formatDate, money, moneyBeside, percentText, plural } from '../format'
@@ -83,6 +84,39 @@ function Totals({ summary, currency }: { summary: PeriodSummary; currency: strin
         <Stat label="Deferred expenses" value={money(summary.deferredExpenses, currency)} color={m.deferred} bg={m.deferredSoft} className="p-deferred" />
       )}
       <Stat label="Expenses / earnings" value={percent(summary.expensesShare)} bg={ratioBg} className="p-ratio" data-ratio />
+      {summary.held && <Held held={summary.held} currency={currency} />}
+    </div>
+  )
+}
+
+/**
+ * The balance of the accounts at the start of the period, an arrow with what it changed by, and the balance at its end;
+ * under them, the accounts no file gives the balance of.
+ */
+function Held({ held, currency }: { held: BalanceChange; currency: string }) {
+  const m = useTheme().palette.money
+  const { settings } = useApp()
+  const color = held.change > 0 ? m.positive : held.change < 0 ? m.negative : m.zero
+  const names = (noRate: boolean) => held.unknown.filter((u) => u.noRate === noRate).map((u) => u.account).join(', ')
+  const [counted, left] = [names(false), names(true)]
+  const side = (at: 'start' | 'end', day: string, amount: number) => (
+    <div>
+      <p className="p-body2 p-stat-label">{formatDate(day, settings.dateFormat)}</p>
+      <p data-held-side={at} className="p-body1 tnum p-stat-value">{money(amount, currency)}</p>
+    </div>
+  )
+  return (
+    <div data-held className="p-held">
+      <div className="p-held-line">
+        {side('start', held.from, held.start)}
+        <div className="p-held-move" style={{ color }}>
+          <p data-held-change className="p-body1 tnum p-held-change">{money(held.change, currency, { sign: true })}</p>
+          <div className="p-held-arrow" />
+        </div>
+        {side('end', held.to, held.end)}
+      </div>
+      {counted && <p data-held-unknown className="p-body2 p-held-unknown"><Glyph icon={WarningAmber} size={18} />Balance not in the files, counted from 0: {counted}</p>}
+      {left && <p data-held-unknown className="p-body2 p-held-unknown"><Glyph icon={WarningAmber} size={18} />No exchange rate, left out: {left}</p>}
     </div>
   )
 }

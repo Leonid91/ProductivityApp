@@ -498,6 +498,7 @@ internal static class Api
             p.ComputedClosing,
             opening = p.OpeningBalance,
             closing = p.ClosingBalance,
+            closingDay = p.ClosingDay?.ToString("yyyy-MM-dd"),
             periodStart = p.PeriodStart?.ToString("yyyy-MM-dd"),
             periodEnd = p.PeriodEnd?.ToString("yyyy-MM-dd"),
             p.Currency,

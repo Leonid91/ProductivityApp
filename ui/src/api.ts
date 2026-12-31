@@ -176,6 +176,12 @@ export interface TransferTimeline {
 export interface Flow { from: string; to: string; amount: number; fromOutside: boolean; toOutside: boolean; count: number }
 
 
+/**
+ * The money on the accounts at the start and at the end of a period, as the bank has it, in the display currency.
+ * unknown: the accounts no file gives the balance of (counted from 0), or without an exchange rate (left out).
+ */
+export interface BalanceChange { from: string; to: string; start: number; end: number; change: number; unknown: { account: string; noRate: boolean }[] }
+
 export interface PeriodSummary {
   from: string
   to: string
@@ -187,6 +193,7 @@ export interface PeriodSummary {
   balance: number
   /** Bought in the period with a deferred debit card: in none of the other totals. */
   deferredExpenses: number
+  held?: BalanceChange
   /** What they are made of, chart by chart (none without a deferred debit card). */
   deferred?: { byCategory: Slice[]; byTopCategory: Slice[]; byBrand: Slice[]; recurringPie: Slice[]; tagPie: Slice[] }
   transfersOut: number
@@ -350,6 +357,8 @@ export interface Draft {
   computedClosing: number | null
   opening: number | null
   closing: number | null
+  /** The day of the closing balance, when it is not the last one of the file. */
+  closingDay: string | null
   periodStart: string | null
   periodEnd: string | null
   currency: string

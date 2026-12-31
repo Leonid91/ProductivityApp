@@ -2169,3 +2169,41 @@ real app with `tools/e2e/perf.mjs`.
 - Unit 5844/5844. Integration 1564/1566, 2 skipped. Page 67/67. 0 compiler warnings.
 - End-to-end: 280/280 (WebView2). Deferred expenses 14/14. Transfers 18/18. Possible duplicates 16/16.
 - Not run on a real Mac or Linux computer.
+
+## December 31st, 2026 - Balance of each period, from its start to its end - Commit 77
+
+### Added
+- Right after the boxes of the totals (after "Expenses / earnings", and "Deferred expenses" with a deferred debit card): the
+  balance at the start of the period, an arrow with what it changed by, the balance at its end. For all banks together and
+  for each bank, whatever its system, for the period shown (month, year, all time, custom). Also in Analytics and in the PDF
+  report.
+- The balance comes from the files: any balance they give, of any day, is the reference the others are counted from. A period
+  starts with what the one before it ended with, and all time ends with the Total of the window.
+- An account whose files give no balance is counted from 0, and named: "Balance not in the files, counted from 0: ...".
+- The purchases of a deferred debit card move no balance: its debit does.
+
+### Changed
+- Balances read in more files:
+  - spreadsheets and CSV: "Solde au 05/11/2025" above the operations (it was always taken for the first balance), its date and
+    amount in one cell or several, in another number format than the operations; a balance on some lines only;
+  - PDF: a balance of a day after the last operation, or on some lines only;
+  - OFX: a balance of a later day than the operations; QIF: the balance of the account, and the "Opening Balance" record,
+    which was imported as an operation.
+- The import says when a file prints one balance or none.
+- Database version 23: the day of a statement's closing balance.
+
+### Fixed
+- "Statement does not add up" was shown for files that give one balance only, and for French files with both balances and the
+  purchases of a deferred debit card.
+- PDF report: "-0% of earnings".
+
+### Checked
+- A year of real French operations with a deferred card (that file gives no balance), as it is and rewritten with an invented
+  balance as ODS, XLSX, CSV (5 layouts), OFX, QIF and PDF: 624 to 628 periods each, equal to the cent to sums made apart
+  from the app.
+- Real North American accounts: 711 periods equal to the cent, 46 of them once the two card payments that the paying
+  account's file stops before are counted, as the Total of the window counts them.
+- Unit 5922/5922. Integration 1590/1592, 2 skipped. Page 67/67. 0 compiler warnings.
+- End-to-end: 280/280 (WebView2). Balance of a period 13/13 (balances.mjs, new). Deferred expenses 14/14. Transfers 18/18.
+  Possible duplicates 16/16.
+- Not run on a real Mac or Linux computer.

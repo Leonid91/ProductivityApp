@@ -754,10 +754,10 @@ public static partial class StatementParser
         var newestFirst = earlier > later;
         if (newestFirst) rows.Reverse();
 
-        var (opening, closing) = FindBalances(ctx, layout, kind, period, order);
+        var (opening, closing, closingDay) = FindBalances(ctx, layout, kind, period, order, [.. rows.Select(r => r.Row.Date)]);
         // In a history export the balances printed above the table are today's, not the period's: the running
         // balance of each line is what checks it.
-        if (newestFirst && rows.Count(r => r.Row.Balance is not null) >= Math.Max(1, rows.Count - 1)) (opening, closing) = (null, null);
+        if (newestFirst && rows.Count(r => r.Row.Balance is not null) >= Math.Max(1, rows.Count - 1)) (opening, closing, closingDay) = (null, null, null);
         if (opening is null && firstBalanceOnly is { } fb) opening = BalanceValue(fb, kind);
         var polarity = kind == AccountKind.CreditCard ? -1m : 1m;
 
@@ -797,6 +797,16 @@ public static partial class StatementParser
             derived = true;
         }
 
+        // Balances on some lines only (the last one of each day): the lines before the first and after the last are counted
+        // from them. Counted, not printed: they prove nothing.
+        var (countedOpening, countedClosing) = (opening, closing);
+        if (parsed.FindIndex(r => r.Balance is not null) is >= 0 and var firstAt)
+        {
+            var lastAt = parsed.FindLastIndex(r => r.Balance is not null);
+            countedOpening ??= parsed[firstAt].Balance - polarity * parsed.Take(firstAt + 1).Sum(r => r.Amount);
+            countedClosing ??= parsed[lastAt].Balance + polarity * parsed.Skip(lastAt + 1).Sum(r => r.Amount);
+        }
+
         var zero = parsed.Count(r => r.Amount == 0);
         // Zero lines are left out but their dates still belong to the period the balances cover.
         var allDates = parsed.Select(r => r.Date).ToList();
@@ -810,8 +820,9 @@ public static partial class StatementParser
             Profile = ctx.Profile,
             NewestFirst = newestFirst,
             ZeroRowsSkipped = zero,
-            OpeningBalance = opening,
-            ClosingBalance = closing,
+            OpeningBalance = countedOpening,
+            ClosingBalance = countedClosing,
+            ClosingDay = closing is null ? null : closingDay,
             PeriodStart = period?.Start ?? (parsed.Count > 0 ? allDates.Min() : null),
             PeriodEnd = period?.End ?? (parsed.Count > 0 ? allDates.Max() : null),
             Currency = ctx.Currency,
@@ -839,6 +850,8 @@ public static partial class StatementParser
             result.Status = result.Difference == 0 && (!derived || (checks > 0 && mismatches == 0))
                 ? VerificationStatus.Verified
                 : VerificationStatus.Mismatch;
+            // The operations lead to it: it is the balance of the statement's end, whatever the day printed beside it.
+            if (result.Status == VerificationStatus.Verified) result.ClosingDay = null;
         }
         // No opening or closing balance printed, but the running balances disagree with the amounts read: off, not unchecked.
         else result.Status = checks > 0 && mismatches > 0 ? VerificationStatus.Mismatch : VerificationStatus.NoBalances;
@@ -966,9 +979,15 @@ public static partial class StatementParser
         }
     }
 
-    private static (decimal? Opening, decimal? Closing) FindBalances(DocumentContext ctx, Layout layout, AccountKind kind, (DateOnly Start, DateOnly End)? period, DateOrder order)
+    /// <summary>
+    /// The balances printed outside the operations. ClosingDay: the day of the closing one when it is after the period (an
+    /// online history prints today's balance above last month's operations).
+    /// </summary>
+    private static (decimal? Opening, decimal? Closing, DateOnly? ClosingDay) FindBalances(DocumentContext ctx, Layout layout, AccountKind kind, (DateOnly Start, DateOnly End)? period,
+        DateOrder order, List<DateOnly> operations)
     {
         decimal? opening = null, closing = null;
+        DateOnly? closingDay = null;
         // Closed by what a deferred debit card's month takes from the account: that month started from nothing.
         var taken = false;
         var asOf = new List<(DateOnly? Date, decimal Value)>();
@@ -1010,7 +1029,8 @@ public static partial class StatementParser
             if (period is { } p)
             {
                 opening ??= asOf.Where(x => x.Date <= p.Start).Select(x => (decimal?)x.Value).FirstOrDefault();
-                closing ??= asOf.Where(x => x.Date >= p.End).Select(x => (decimal?)x.Value).LastOrDefault();
+                if (closing is null && asOf.Where(x => x.Date >= p.End).ToList() is { Count: > 0 } ending)
+                    (closing, closingDay) = (ending[^1].Value, ending[^1].Date > p.End ? ending[^1].Date : null);
             }
             if (asOf.Count >= 2)
             {
@@ -1018,8 +1038,14 @@ public static partial class StatementParser
                 closing ??= asOf[^1].Value;
             }
         }
+        // A single balance of a day, in a document that prints no period: placed by the days of its operations.
+        if (opening is null && closing is null && asOf.Count == 1 && asOf[0].Date is { } only && operations.Count > 0)
+        {
+            if (only >= operations.Max()) (closing, closingDay) = (asOf[0].Value, only > operations.Max() ? only : null);
+            else if (only <= operations.Min()) opening = asOf[0].Value;
+        }
         if (taken && closing is not null) opening ??= 0m;
-        return (opening, closing);
+        return (opening, closing, closingDay);
     }
 
     /// <summary>The line is in the table of operations: under its heading, on a page that has one.</summary>

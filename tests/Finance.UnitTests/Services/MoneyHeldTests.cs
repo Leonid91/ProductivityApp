@@ -338,4 +338,13 @@ public sealed class MoneyHeldTests
     [Fact]
     public void Compute_TenYearsOfInventedOperations_TotalIsTheSumOfTheAccounts() =>
         Assert.Equal(120 * (2000m - 1000m - 200m - 25m - 79.25m) + 120_000m - (3652 - 120 * 25) * 3.17m, TenYears().Total);
+
+    [Fact]
+    public void Compute_OneBalanceNothingContradicts_IsNoIssue()
+    {
+        // As an OFX file gives it: the last balance, the first one counted from it, nothing to check them against.
+        var held = Held([Chequing()], [Statement(1, 1, "2026-03-01", "2026-03-31", 100m, 800m, "OFX", verified: false)], [Op(1, 1, "2026-03-05", 700m, statement: 1)]);
+
+        Assert.Equal((800m, 0), (held.Total, held.Issues.Count));
+    }
 }

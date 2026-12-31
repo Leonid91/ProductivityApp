@@ -133,6 +133,8 @@ public sealed class StatementRecord
     public DateOnly? PeriodEnd { get; set; }
     public decimal? OpeningBalance { get; set; }
     public decimal? ClosingBalance { get; set; }
+    /// <summary>The day the closing balance is of, when it is not <see cref="PeriodEnd"/>.</summary>
+    public DateOnly? ClosingDay { get; set; }
     public bool Verified { get; set; }
     public string Method { get; set; } = "";
     public DateTime ImportedAt { get; set; }

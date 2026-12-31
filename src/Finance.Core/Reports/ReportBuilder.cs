@@ -254,6 +254,7 @@ public static class ReportBuilder
             t.Spacing(8);
             t.Item().Element(c => Totals(c, s));
             t.Item().Element(c => Ratios(c, s));
+            if (s.Held is { } held) t.Item().Element(c => Held(c, held, s.Currency, dateFormat));
         });
         if (tables)
         {
@@ -496,7 +497,39 @@ public static class ReportBuilder
         });
     }
 
-    private static string Percent(double? share) => share is { } v ? Formatting.Percent($"{Math.Round(v * 100):0}") : "-";
+    /// <summary>The balance at the start of the period, an arrow with what it changed by, and the balance at the end.</summary>
+    private static void Held(IContainer container, BalanceChange held, string currency, string dateFormat)
+    {
+        var color = held.Change > 0 ? Palette.Positive : held.Change < 0 ? Palette.Negative : Palette.InkSecondary;
+        container.Border(0.6f).BorderColor(Palette.Hairline).CornerRadius(8).PaddingVertical(10).PaddingHorizontal(12).Column(col =>
+        {
+            col.Item().Row(row =>
+            {
+                row.Spacing(12);
+                void Side(string day, decimal amount) => row.AutoItem().Column(c =>
+                {
+                    c.Item().Text(Formatting.FormatDate(DateOnly.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture), dateFormat)).FontSize(8).FontColor(Palette.InkSecondary);
+                    c.Item().PaddingTop(3).Text(Formatting.Money(amount, currency)).FontSize(13).SemiBold().EnableFontFeature("tnum");
+                });
+                Side(held.From, held.Start);
+                row.RelativeItem().AlignMiddle().Column(c =>
+                {
+                    c.Item().AlignCenter().Text(Formatting.Money(held.Change, currency, sign: true)).FontSize(11).SemiBold().FontColor(color).EnableFontFeature("tnum");
+                    c.Item().Height(8).Row(arrow =>
+                    {
+                        arrow.RelativeItem().AlignMiddle().LineHorizontal(1.2f).LineColor(color);
+                        arrow.ConstantItem(7).Svg($"<svg viewBox=\"0 0 7 8\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 0L7 4L0 8Z\" fill=\"{color}\"/></svg>");
+                    });
+                });
+                Side(held.To, held.End);
+            });
+            foreach (var g in held.Unknown.GroupBy(u => u.NoRate))
+                col.Item().PaddingTop(6).Text($"{(g.Key ? "No exchange rate, left out" : "Balance not in the files, counted from 0")}: {string.Join(", ", g.Select(u => u.Account))}")
+                    .FontSize(8).FontColor(Palette.Deferred);
+        });
+    }
+
+    private static string Percent(double? share) => share is { } v ? Formatting.Percent($"{Math.Round(v * 100) + 0.0:0}") : "-"; // (+ 0.0: never "-0")
 
     /// <summary>The subscription burden (recurring payments, rent excluded) and the share of earnings spent.</summary>
     private static void Ratios(IContainer container, PeriodSummary s)

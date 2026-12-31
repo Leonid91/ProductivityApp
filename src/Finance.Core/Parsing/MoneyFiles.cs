@@ -67,15 +67,21 @@ public static partial class MoneyFiles
         var ledger = Regex.Match(text, @"<LEDGERBAL>(.*?)(?:</LEDGERBAL>|<AVAILBAL>|$)", RegexOptions.IgnoreCase | RegexOptions.Singleline) is { Success: true } lb ? Number(Tag(lb.Groups[1].Value, "BALAMT")) : null;
         var acct = Tag(text, "ACCTID");
         var currency = Tag(text, "CURDEF") is { Length: 3 } cur ? cur.ToUpperInvariant() : defaultCurrency;
-        decimal? opening = ledger is { } l ? l - rows.Sum(r => r.Amount) : null;
+        var end = OfxDate(Tag(text, "DTEND")) ?? rows.LastOrDefault()?.Date;
+        // The balance is of the day written with it. After the end of the operations (last month's file, made today), it says
+        // nothing of the balance they started from: what moved between the two is not in the file.
+        var asOf = ledger is null ? null : OfxDate(Tag(text[text.IndexOf("<LEDGERBAL>", StringComparison.OrdinalIgnoreCase)..], "DTASOF"));
+        var later = asOf > end;
+        decimal? opening = ledger is { } l && !later ? l - rows.Sum(r => r.Amount) : null;
         return new StatementParse
         {
             Rows = rows,
             OpeningBalance = opening,
             ClosingBalance = ledger,
-            ComputedClosing = ledger,
+            ClosingDay = later ? asOf : null,
+            ComputedClosing = later ? null : ledger,
             PeriodStart = OfxDate(Tag(text, "DTSTART")) ?? rows.FirstOrDefault()?.Date,
-            PeriodEnd = OfxDate(Tag(text, "DTEND")) ?? rows.LastOrDefault()?.Date,
+            PeriodEnd = end,
             Currency = currency,
             Kind = forcedKind ?? (card ? AccountKind.CreditCard : savings ? AccountKind.Savings : AccountKind.Bank),
             Last4 = Regex.Match(acct, @"(\d{4})\s*$") is { Success: true } a ? a.Groups[1].Value : null,
@@ -95,15 +101,28 @@ public static partial class MoneyFiles
         var entries = new List<(string Date, decimal Amount, string Payee, string Memo, string Category)>();
         string date = "", payee = "", memo = "", category = "";
         decimal? amount = null;
+        // "-1,234.56" (thousands comma) or "-1 234,56" / "-1.234,56" (French software: decimal comma).
+        static decimal? Money(string v) => Regex.IsMatch(v, @",\d{1,2}$") ? Number(v.Replace(" ", "").Replace("\u00a0", "").Replace(".", "").Replace(',', '.')) : Number(v.Replace(",", ""));
+        // The account's own record ("!Account": its name, its balance and the day of it), and the first record of an account
+        // exported whole, named as its opening balance: neither is an operation.
+        var inAccount = false;
+        string balanceDate = "";
+        decimal? opening = null, balance = null;
         foreach (var raw in text.Split('\n'))
         {
             var line = raw.TrimEnd('\r');
-            if (line.Length == 0 || line[0] == '!') continue;
+            if (line.Length == 0) continue;
+            if (line[0] == '!') { inAccount = line.StartsWith("!Account", StringComparison.OrdinalIgnoreCase); continue; }
             var v = line[1..].Trim();
+            if (inAccount)
+            {
+                if (line[0] == '$') balance = Money(v);
+                else if (line[0] == '/') balanceDate = v;
+                continue;
+            }
             switch (line[0])
             {
                 case 'D': date = v; break;
-                // "-1,234.56" (thousands comma) or "-1 234,56" / "-1.234,56" (French software: decimal comma).
                 case 'T' or 'U':
                     amount ??= Regex.IsMatch(v, @",\d{1,2}$") ? Number(v.Replace(" ", "").Replace(" ", "").Replace(".", "").Replace(',', '.')) : Number(v.Replace(",", ""));
                     break;
@@ -111,7 +130,8 @@ public static partial class MoneyFiles
                 case 'M': memo = v; break;
                 case 'L': category = v.Trim('[', ']'); break;
                 case '^':
-                    if (amount is { } a && a != 0 && date.Length > 0) entries.Add((date, a, payee, memo, category));
+                    if (amount is not null && TextNorm.Fold(payee) is "OPENING BALANCE" or "SOLDE INITIAL" or "SOLDE D'OUVERTURE") opening ??= amount;
+                    else if (amount is { } a && a != 0 && date.Length > 0) entries.Add((date, a, payee, memo, category));
                     (date, payee, memo, category, amount) = ("", "", "", "", null);
                     break;
             }
@@ -142,9 +162,14 @@ public static partial class MoneyFiles
             rows.Add(new ParsedRow { Date = new DateOnly(p.Y, month, day), Label = TextNorm.CollapseSpaces(label), Amount = e.Amount, BankCategory = e.Category, Page = 0, Top = i });
         }
         rows = rows.OrderBy(r => r.Date).ThenBy(r => r.Top).ToList();
+        DateOnly? balanceDay = Split(balanceDate.Replace('\'', '/')) is { } on && (yearFirst || !dayMonth ? (on.A, on.B) : (on.B, on.A)) is var (m2, d2)
+            && m2 is >= 1 and <= 12 && d2 >= 1 && d2 <= DateTime.DaysInMonth(on.Y, m2) ? new DateOnly(on.Y, m2, d2) : null;
         return new StatementParse
         {
             Rows = rows,
+            OpeningBalance = opening,
+            ClosingBalance = balance,
+            ClosingDay = balance is not null && balanceDay != rows.LastOrDefault()?.Date ? balanceDay : null,
             PeriodStart = rows.FirstOrDefault()?.Date,
             PeriodEnd = rows.LastOrDefault()?.Date,
             // QIF names no currency: the one its operations name (SEPA operations are in euros), else the person's own.

@@ -265,6 +265,7 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
         var booked = draft.Parse.Rows.Select((r, i) => draft.System == BankingSystem.France ? DeferredCards.DebitDay(r, dates[i]) ?? r.Date : r.Date).ToList();
         var deferred = draft.System == BankingSystem.France
             ? DeferredCards.Find([.. draft.Parse.Rows.Select((r, i) => new DeferredCards.Line(i, dates[i], booked[i], r.Label, r.Amount))], draft.Parse.PeriodEnd) : [];
+        CountWithout(draft.Parse, deferred);
         draft.DeferredCard = draft.System == BankingSystem.France && (deferred.Count > 0 || PurchaseDates.AreDeferred(dates.Zip(booked).Where(x => x.First != x.Second)));
         draft.Rows = draft.Parse.Rows.Select((r, i) =>
         {
@@ -279,6 +280,23 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
         LearnSalaries(draft);
 
         MarkDuplicates(draft, draft.AccountId);
+    }
+
+    /// <summary>
+    /// The balances of a file holding the purchases of a deferred debit card: what they buy moves no balance, the card's debit
+    /// does. They are left out of the sum that leads from one balance to the other. (A balance on each line proves itself.)
+    /// </summary>
+    private static void CountWithout(StatementParse parse, HashSet<long> deferred)
+    {
+        if (deferred.Count == 0 || parse.RowBalanceChecks > 0 || parse.ClosingBalance is not { } closing || parse.OpeningBalance is not { } opening) return;
+        var counted = parse.Rows.Where((_, i) => !deferred.Contains(i)).Sum(r => r.Amount);
+        // OFX gives one balance, the last: the first one is counted from it.
+        if (parse.Method == "OFX") parse.OpeningBalance = closing - counted;
+        else if (parse.Status == VerificationStatus.Mismatch)
+        {
+            (parse.ComputedClosing, parse.Difference) = (opening + counted, closing - opening - counted);
+            if (parse.Difference == 0) parse.Status = VerificationStatus.Verified;
+        }
     }
 
     /// <summary>
@@ -514,6 +532,7 @@ public sealed class ImportService(Database db, Func<string> defaultCurrency, Tra
                 PeriodEnd = draft.Parse.PeriodEnd,
                 OpeningBalance = draft.Parse.OpeningBalance,
                 ClosingBalance = draft.Parse.ClosingBalance,
+                ClosingDay = draft.Parse.ClosingDay,
                 Verified = draft.Parse.Verified,
                 Method = draft.Parse.Method + (draft.Parse.UsedOcr ? " + OCR" : ""),
                 ImportedAt = DateTime.UtcNow,

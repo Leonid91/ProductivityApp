@@ -54,6 +54,11 @@ public sealed class StatementParse
     public List<ParsedRow> Rows { get; set; } = [];
     public decimal? OpeningBalance { get; set; }
     public decimal? ClosingBalance { get; set; }
+    /// <summary>
+    /// The day <see cref="ClosingBalance"/> is of, when the file gives the balance of another day than its last one (many
+    /// banks write above an export the balance of the day it was made); null: <see cref="PeriodEnd"/>.
+    /// </summary>
+    public DateOnly? ClosingDay { get; set; }
     public DateOnly? PeriodStart { get; set; }
     public DateOnly? PeriodEnd { get; set; }
     public string Currency { get; set; } = "CAD";

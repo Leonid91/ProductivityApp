@@ -453,6 +453,8 @@ public static partial class CsvStatementReader
                 foreach (var x in rows) x.Amount = -x.Amount;
         }
 
+        about = about.On(order, rows, fileDays: year);
+
         // Running balances: every line checked against the one before it.
         int checks = 0, mismatches = 0;
         decimal? prev = null;
@@ -470,11 +472,14 @@ public static partial class CsvStatementReader
             else prev = prev is { } p2 ? p2 + x.Amount : null;
         }
         var withBalance = rows.Where(x => x.Balance is not null).ToList();
-        decimal? opening = withBalance.Count > 0 && rows[0].Balance is { } fb ? fb - rows[0].Amount : about.Opening;
-        decimal? closing = withBalance.Count > 0 ? rows[^1].Balance ?? withBalance[^1].Balance : about.Closing;
+        // Some banks write the balance on the last line of each day only: the lines before the first one and after the
+        // last one are counted from them.
+        decimal? opening = withBalance.Count > 0 && rows[0].Balance is { } fb ? fb - rows[0].Amount
+            : about.Opening ?? (withBalance.Count > 0 ? withBalance[0].Balance - rows.Take(rows.IndexOf(withBalance[0]) + 1).Sum(x => x.Amount) : null);
+        decimal? closing = withBalance.Count > 0 ? withBalance[^1].Balance + rows.Skip(rows.IndexOf(withBalance[^1]) + 1).Sum(x => x.Amount) : about.Closing;
         // Balances printed above or below the table ("Solde au 31/10/2025") are checks of the running balance too: a
         // month of one operation is proven by them alone.
-        if (withBalance.Count > 0 && about.Closing is { } printedClosing && closing is { } runningClosing)
+        if (withBalance.Count > 0 && !about.OfTheDay && about.Closing is { } printedClosing && closing is { } runningClosing)
         {
             checks++;
             if (printedClosing != runningClosing) mismatches++;
@@ -498,7 +503,7 @@ public static partial class CsvStatementReader
             ?? DocumentContext.CurrencyNamedByOperations(rows.Select(r => r.Label)) ?? defaultCurrency;
 
         // Without a balance on each line, the balances printed above or below the table prove the total.
-        var printedProof = checks == 0 && about.Opening is { } po && about.Closing is { } pc && rows.Count > 0;
+        var printedProof = checks == 0 && !about.OfTheDay && about.Opening is not null && about.Closing is not null && rows.Count > 0;
         var status = rows.Count == 0 ? VerificationStatus.NoTransactions
             : checks > 0 && mismatches == 0 && checks >= withBalance.Count - 1 ? VerificationStatus.Verified
             : checks > 0 ? VerificationStatus.Mismatch
@@ -509,6 +514,7 @@ public static partial class CsvStatementReader
             Rows = rows,
             OpeningBalance = opening,
             ClosingBalance = closing,
+            ClosingDay = withBalance.Count == 0 && closing is not null && rows.Count > 0 && about.ClosingDay != allDates.Max() ? about.ClosingDay : null,
             ComputedClosing = opening is { } o ? o + rows.Sum(x => x.Amount) : null,
             Difference = status == VerificationStatus.Verified ? 0 : printedProof ? about.Closing - (about.Opening + rows.Sum(x => x.Amount)) : null,
             PeriodStart = rows.Count > 0 ? allDates.Min() : null,
@@ -561,7 +567,64 @@ public static partial class CsvStatementReader
         return named.Count == 1 ? named[0] : null;
     }
 
-    private sealed record About(string AccountName, string? Last4, string? Currency, decimal? Opening, decimal? Closing);
+    /// <summary>A balance written outside the operations: the day written with it, and whether it is above them.</summary>
+    private sealed record Noted(PrintedDate? Day, bool Named, bool Above, decimal Value);
+
+    /// <param name="ClosingDay">The day of <paramref name="Closing"/> when it is written.</param>
+    /// <param name="OfTheDay">The closing balance is that of the day the file was made, not of the end of its operations.</param>
+    private sealed record About(string AccountName, string? Last4, string? Currency, decimal? Opening, decimal? Closing, List<Noted> Balances, PrintedDate? MadeOn,
+        DateOnly? ClosingDay = null, bool OfTheDay = false)
+    {
+        /// <summary>
+        /// The balances of a day ("Solde au 05/11/2025", or "Solde" alone: the day the file was made) placed by that day: the
+        /// opening one before the operations, the closing one after them. Many banks write today's balance above the operations.
+        /// </summary>
+        public About On(DateOrder order, List<ParsedRow> rows, int fileDays)
+        {
+            if (Balances.Count == 0 || rows.Count == 0) return this;
+            var (first, last) = (rows.Min(r => r.Date), rows.Max(r => r.Date));
+            var result = this;
+            foreach (var b in Balances)
+            {
+                var day = (b.Day ?? (b.Named ? null : MadeOn))?.ToDate(order, (b.Day ?? MadeOn)?.Year ?? fileDays);
+                // Under the operations it ends them; above, dated their first day or before, it starts them.
+                if (!b.Above) result = b.Named ? result with { Closing = b.Value, ClosingDay = day >= last ? day : null } : result.Closing is null ? result with { Closing = b.Value } : result;
+                else if (b.Named && (day is null || day <= first && day < last)) result = result with { Opening = b.Value };
+                else if (result.Closing is null) result = result with { Closing = b.Value, ClosingDay = day, OfTheDay = true };
+            }
+            return result;
+        }
+    }
+
+    /// <summary>What is not the money on the account: with the overdraft allowed, or with operations still to come.</summary>
+    [GeneratedRegex(@"\b(DISPONIBLE|AVAILABLE|AUTORISE|PREVISIONNEL|A VENIR|PENDING|EN ATTENTE)\b")]
+    private static partial Regex OtherBalance();
+
+    /// <summary>
+    /// A balance written as one text ("Solde au 05/11/2025 : 1 234,56 €") or with its day in a cell of its own: its day
+    /// and its amount, each null when there is none.
+    /// </summary>
+    private static (PrintedDate? Day, decimal? Value) ReadBalance(List<string> cells, char fileSep)
+    {
+        // Written its own way: "960,00" above operations written "-40.00" (the file's way when it does not tell).
+        char Sep(string text) => Regex.Match(text, @"\d([.,])\d{1,2}\D*$") is { Success: true } m ? m.Groups[1].Value[0] : fileSep;
+        PrintedDate? day = null;
+        decimal? value = null;
+        foreach (var cell in cells)
+        {
+            if (cell.Trim().Length == 0) continue;
+            if (DateParser.TryParse(cell, out var alone)) { day ??= alone; continue; }
+            if (TryNumber(cell, Sep(cell), out var number)) { value = number; continue; }
+            var words = cell.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).ToList();
+            for (var i = 0; i < words.Count; i++)
+                if (day is null && DateParser.TryParseTokens(words, i, out var d, out var n)) { day = d; words.RemoveRange(0, i + n); break; }
+            var from = words.FindIndex(w => w.Any(char.IsDigit));
+            // "+ 1 234,56", "- 12,00": the sign written apart belongs to the amount.
+            if (from > 0 && words[from - 1] is "+" or "-" or "−") from--;
+            if (from >= 0 && string.Join(' ', words.Skip(from)) is var rest && TryNumber(rest, Sep(rest), out var inside)) value ??= inside;
+        }
+        return (day, value);
+    }
 
     /// <summary>What the lines around the table say: account name and number, currency, opening and closing balances.</summary>
     private static About Metadata(List<List<string>> table, int headerIndex, char decimalSep)
@@ -569,9 +632,12 @@ public static partial class CsvStatementReader
         string accountName = "";
         string? last4 = null, currency = null;
         decimal? opening = null, closing = null;
+        var balances = new List<Noted>();
+        PrintedDate? madeOn = null;
         for (var i = 0; i < table.Count; i++)
         {
             if (i == headerIndex) continue;
+            var above = i < headerIndex;
             var cells = table[i];
             if (cells.Count == 0) continue;
             foreach (var c in cells)
@@ -584,24 +650,26 @@ public static partial class CsvStatementReader
                 else if ((key.StartsWith("NUMERO DE COMPTE", StringComparison.Ordinal) || key is "ACCOUNT NUMBER" or "COMPTE") && Regex.Match(value, @"(\d{4})\s*$") is { Success: true } n) last4 = n.Groups[1].Value;
                 else if (key is "DEVISE" or "CURRENCY" && value.Length == 3 && value.All(char.IsAsciiLetter)) currency = value.ToUpperInvariant();
             }
-            // Balance lines: no date of operation, the first cell written names the balance, a number after it.
+            // Balance lines: the first cell written names the balance, its amount in the same cell or in one after it. Among the
+            // operations a line with a day in a cell of its own is an operation, whatever its name.
             var named = cells.FindIndex(c => c.Trim().Length > 0);
-            if (named < 0 || cells.Any(c => DateParser.TryParse(c, out _))) continue;
+            if (named < 0) continue;
             var first = TextNorm.Fold(cells[named]);
+            // The day the file was made ("Date;10/11/2025", "Telechargement du 05/11/2025").
+            if (above && madeOn is null && Regex.IsMatch(first, @"^(DATE|TELECHARGE|EXPORT|EDITE|EDITION|DOWNLOAD|GENERATED)")) madeOn = ReadBalance(cells[named..], decimalSep).Day;
+            if (!above && cells.Any(c => DateParser.TryParse(c, out _))) continue;
             if (!first.StartsWith("SOLDE", StringComparison.Ordinal) && !first.Contains("BALANCE", StringComparison.Ordinal)) continue;
-            var number = cells.Skip(named + 1).Select(c => TryNumber(c, decimalSep, out var v) ? v : (decimal?)null).LastOrDefault(v => v is not null);
+            if (OtherBalance().IsMatch(first)) continue;
+            var (day, number) = ReadBalance(cells[named..], decimalSep);
             if (number is null) continue;
             if (Regex.IsMatch(first, @"\b(FIN|FINAL|NOUVEAU|CLOSING|ENDING|END)\b")) closing = number;
             else if (Regex.IsMatch(first, @"\b(DEBUT|INITIAL|PRECEDENT|OPENING|PREVIOUS|START|STARTING)\b")) opening = number;
-            // "Solde au 31/10/2025", "Balance as of ...": a balance on a day, the closing one under the operations, the
-            // opening one above them.
-            else if (headerIndex >= 0 && Keywords.ContainsAny(first, Keywords.BalanceAsOf))
-            {
-                if (i > headerIndex) closing = number;
-                else opening = number;
-            }
+            // "Solde au 31/10/2025", "Balance as of ...": a balance on a day (see About.On). "Solde", "Solde (EUROS)", "Current
+            // balance" beside the title: that of the day the file was made.
+            else if (headerIndex >= 0 && (day is not null || Keywords.ContainsAny(first, Keywords.BalanceAsOf))) balances.Add(new Noted(day, true, above, number.Value));
+            else if (above) balances.Add(new Noted(null, false, true, number.Value));
         }
-        return new About(accountName, last4, currency, opening, closing);
+        return new About(accountName, last4, currency, opening, closing, balances, madeOn);
     }
 
     /// <summary>Banque Nationale exports: "Date;Numero de Carte;Description;Categorie;Debit;Credit" (Mastercard) and

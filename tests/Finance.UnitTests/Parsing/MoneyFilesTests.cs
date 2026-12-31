@@ -141,4 +141,37 @@ public class MoneyFilesTests
 
         Assert.Equal("CAD", result.Currency);
     }
+
+    [Fact]
+    public void ParseOfx_BalanceOfALaterDay_IsKeptWithItsDay()
+    {
+        const string ofx = "<OFX><BANKTRANLIST><DTSTART>20260301<DTEND>20260331<STMTTRN><DTPOSTED>20260310<TRNAMT>-30.00<NAME>Bookshop</STMTTRN></BANKTRANLIST>"
+            + "<LEDGERBAL><BALAMT>500.00<DTASOF>20260415</LEDGERBAL></OFX>";
+
+        var result = MoneyFiles.ParseOfx(System.Text.Encoding.ASCII.GetBytes(ofx), "CAD", null);
+
+        Assert.Equal((null, 500.00m, new DateOnly(2026, 4, 15), new DateOnly(2026, 3, 31)), (result.OpeningBalance, result.ClosingBalance, result.ClosingDay, result.PeriodEnd));
+    }
+
+    [Fact]
+    public void ParseQif_AccountRecordWithItsBalance_ReadsItAndItsDay()
+    {
+        const string qif = "!Account\nNChequing\nTBank\n$1,250.75\n/03/31/2026\n^\n!Type:Bank\nD03/14/2026\nT-4.50\nPBakery\n^\n";
+
+        var result = MoneyFiles.ParseQif(System.Text.Encoding.ASCII.GetBytes(qif), "CAD", null);
+
+        Assert.Equal((1, 1250.75m, new DateOnly(2026, 3, 31)), (result.Rows.Count, result.ClosingBalance, result.ClosingDay));
+    }
+
+    [Theory]
+    [InlineData("Opening Balance")]
+    [InlineData("Solde initial")]
+    public void ParseQif_OpeningBalanceRecord_IsTheOpeningBalanceNotAnOperation(string payee)
+    {
+        var qif = $"!Type:Bank\nD03/01/2026\nT900.00\nP{payee}\nL[Chequing]\n^\nD03/14/2026\nT-4.50\nPBakery\n^\n";
+
+        var result = MoneyFiles.ParseQif(System.Text.Encoding.ASCII.GetBytes(qif), "CAD", null);
+
+        Assert.Equal((900.00m, -4.50m), (result.OpeningBalance, Assert.Single(result.Rows).Amount));
+    }
 }

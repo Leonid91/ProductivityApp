@@ -244,7 +244,9 @@ export function StatusChip({ draft, currency }: { draft: Draft; currency: string
       return <Chip size="small" color="warning" icon={<ErrorOutline />} label={`Off by ${money(Math.abs(draft.difference ?? 0), currency)}`} variant="outlined" />
     case 'noBalances':
       return (
-        <Tooltip title="This file prints no opening, closing or running balance, so its total cannot be checked">
+        <Tooltip title={draft.opening === null && draft.closing === null
+          ? 'This file prints no opening, closing or running balance, so its total cannot be checked'
+          : 'This file prints one balance only, so its total cannot be checked'}>
           <Chip size="small" icon={<HelpOutline />} label="No balances to check against" variant="outlined" />
         </Tooltip>
       )
@@ -260,7 +262,8 @@ function BalanceCheck({ draft, currency }: { draft: Draft; currency: string }) {
   const d = (x: string | null) => (x ? formatDate(x, settings.dateFormat) : '')
   const m = (v: number, sign = false) => money(v, currency, { sign })
   const lines = draft.rows.length
-  const sum = draft.rows.reduce((s, r) => s + r.amount, 0)
+  // The purchases of a deferred debit card move no balance: its debit does.
+  const sum = draft.rows.reduce((s, r) => s + (r.deferred ? 0 : r.amount), 0)
   let body: React.ReactNode
   let severity: 'success' | 'warning' | 'info' = 'info'
   if (draft.status === 'verified' && draft.opening !== null && draft.closing !== null) {
@@ -282,10 +285,13 @@ function BalanceCheck({ draft, currency }: { draft: Draft; currency: string }) {
       </>
     )
   } else if (draft.status === 'noBalances') {
+    const known = draft.closing ?? draft.opening
     body = (
       <>
-        This file prints no balance (card exports usually do not), so the app cannot prove that no line is missing.
-        Its {plural(lines, 'operation')} add up to <b>{m(sum, true)}</b>: compare with your bank if in doubt.
+        {known === null
+          ? 'This file prints no balance (card exports usually do not): the balance of the account is counted from 0, and the app cannot prove that no line is missing.'
+          : <>This file prints one balance, <b>{m(known)}</b> ({d(draft.closing === null ? draft.periodStart : draft.closingDay ?? draft.periodEnd)}): the app cannot prove that no line is missing.</>}{' '}
+        Its {plural(lines, 'operation')} {lines === 1 ? 'adds' : 'add'} up to <b>{m(sum, true)}</b>: compare with your bank if in doubt.
       </>
     )
   } else return null

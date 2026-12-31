@@ -76,37 +76,25 @@ public static class MoneyHeld
     public static MoneyHeldReport Compute(IReadOnlyList<Account> accounts, IReadOnlyList<StatementRecord> statements, IReadOnlyList<Transaction> operations,
         string currency, DateOnly today, TransferMatcher.Converter convert)
     {
+        var balances = new AccountBalances(accounts, statements, operations);
         // A deferred purchase takes nothing from the account: the card's debit of the month does.
         operations = [.. operations.Where(t => !t.Deferred)];
-        var byAccount = operations.GroupBy(t => t.AccountId).ToDictionary(g => g.Key, g => g.OrderBy(t => t.BookedDay).ToList());
         var statementsOf = statements.GroupBy(s => s.AccountId).ToDictionary(g => g.Key, g => g.ToList());
         var held = new List<HeldAccount>();
         var issues = new List<HeldIssue>();
-        var ends = new Dictionary<long, DateOnly>();
 
-        foreach (var a in accounts)
+        foreach (var a in balances.Accounts)
         {
-            var ops = byAccount.GetValueOrDefault(a.Id) ?? [];
-            var mine = statementsOf.GetValueOrDefault(a.Id) ?? [];
-            // The days an account has data for are those of its own lines: a half made by the app says nothing of the others.
-            // (An account kept by hand has no other data: every operation counts.)
-            var own = ops.Where(t => t.MadeFor is null).ToList();
-            var days = (mine.Count > 0 && own.Count > 0 ? own : ops).Select(t => t.BookedDay)
-                .Concat(mine.Where(s => s.PeriodStart is not null).Select(s => s.PeriodStart!.Value))
-                .Concat(mine.Where(s => s.PeriodEnd is not null).Select(s => s.PeriodEnd!.Value)).ToList();
-            if (days.Count == 0) continue;
-            var (start, end) = (days.Min(), days.Max());
-            ends[a.Id] = end;
-
-            var anchor = Anchor(a, mine, ops);
-            var balance = anchor is { } x ? x.Value + ops.Where(t => t.BookedDay > x.Day).Sum(t => t.Amount) : ops.Sum(t => t.Amount);
+            var (start, end) = balances.Covered(a.Id);
+            var latest = balances.Latest(a.Id);
+            var balance = balances.At(a.Id, DateOnly.MaxValue);
             var converted = convert(balance, a.Currency, currency, today) is { } c ? Math.Round(c, 2, MidpointRounding.AwayFromZero) : (decimal?)null;
-            held.Add(new HeldAccount(a.Id, a.Name, a.Kind, a.Currency, balance, end, converted, anchor is not null));
+            held.Add(new HeldAccount(a.Id, a.Name, a.Kind, a.Currency, balance, end, converted, latest is not null));
 
-            if (anchor is null) issues.Add(new HeldIssue(HeldIssueKind.OpeningUnknown, a.Id, a.Name, 0, start, null, 0, []));
-            else if (!anchor.Value.Statement.Verified)
-                issues.Add(new HeldIssue(HeldIssueKind.NotVerified, a.Id, a.Name, 0, anchor.Value.Statement.PeriodStart, anchor.Value.Statement.PeriodEnd, 0, []));
-            foreach (var (from, to) in Gaps(mine, anchor?.Day ?? start, end))
+            if (latest is null) issues.Add(new HeldIssue(HeldIssueKind.OpeningUnknown, a.Id, a.Name, 0, start, null, 0, []));
+            else if (!AddsUp(latest.Value.Statement, operations))
+                issues.Add(new HeldIssue(HeldIssueKind.NotVerified, a.Id, a.Name, 0, latest.Value.Statement.PeriodStart, latest.Value.Statement.PeriodEnd, 0, []));
+            foreach (var (from, to) in Gaps(statementsOf.GetValueOrDefault(a.Id) ?? [], latest?.Day ?? start, end))
                 issues.Add(new HeldIssue(HeldIssueKind.Gap, a.Id, a.Name, 0, from, to, 0, []));
             if (converted is null) issues.Add(new HeldIssue(HeldIssueKind.NoRate, a.Id, a.Name, 0, null, null, 0, []));
         }
@@ -117,12 +105,7 @@ public static class MoneyHeld
         var adjustment = 0m;
 
         // Card payments seen on one side only.
-        var payments = loose.Where(t => Categories.Root(t.CategoryId).Id == Categories.CardPayments || t.CategoryId == Categories.CardPayments)
-            .Select(t => (Op: t, Card: kinds[t.AccountId] == AccountKind.CreditCard))
-            .Where(p => p.Card ? p.Op.Amount > 0 : p.Op.Amount < 0)
-            .Select(p => (p.Op, p.Card, Others: ends.Keys
-                .Where(id => p.Op.OtherAccount is null && id != p.Op.AccountId && (kinds[id] == AccountKind.CreditCard) != p.Card && ends[id] < p.Op.Date.AddDays(TransferMatcher.Window)).Order().ToList()))
-            .ToList();
+        var payments = balances.LoosePayments.Select(p => (Op: p.Operation, p.Card, p.Others)).ToList();
         foreach (var g in payments.GroupBy(p => (p.Op.AccountId, p.Card, Moving: p.Others.Count > 0)))
         {
             var amounts = g.Select(p => convert(Math.Abs(p.Op.Amount), p.Op.Currency, currency, p.Op.Date)).ToList();
@@ -148,31 +131,16 @@ public static class MoneyHeld
     }
 
     /// <summary>
-    /// The latest balance the account's statements give: a closing balance on the last day of its statement, or an opening
-    /// balance on the day before its first; null when none gives one.
+    /// Whether nothing contradicts the balances of a statement: checked when it was read, or its operations making the
+    /// difference between them. With one balance only, or the balance of another day, there is nothing to check.
     /// </summary>
-    private static (DateOnly Day, decimal Value, StatementRecord Statement)? Anchor(Account a, List<StatementRecord> mine, List<Transaction> ops)
+    private static bool AddsUp(StatementRecord s, IReadOnlyList<Transaction> operations)
     {
-        (DateOnly Day, decimal Value, StatementRecord Statement)? best = null;
-        foreach (var s in mine)
-        {
-            if (s.ClosingBalance is { } c && s.PeriodEnd is { } e && (best is null || e > best.Value.Day)) best = (e, Held(a, s, c, ops), s);
-            if (s.OpeningBalance is { } o && s.PeriodStart is { } st && (best is null || st.AddDays(-1) > best.Value.Day)) best = (st.AddDays(-1), Held(a, s, o, ops), s);
-        }
-        return best;
-    }
-
-    /// <summary>
-    /// A balance of a statement as money held. A card's PDF statement prints what is owed (a positive balance is a debt);
-    /// a file export writes it signed like its operations. When both balances are known, the operations between them
-    /// tell which one the statement does.
-    /// </summary>
-    private static decimal Held(Account a, StatementRecord s, decimal value, List<Transaction> ops)
-    {
-        if (a.Kind != AccountKind.CreditCard) return value;
-        var moved = ops.Where(t => t.StatementId == s.Id).Sum(t => t.Amount);
-        if (s.OpeningBalance is { } o && s.ClosingBalance is { } c && moved != 0 && (c - o == moved || c - o == -moved)) return c - o == moved ? value : -value;
-        return s.Method.StartsWith("Layout", StringComparison.Ordinal) || s.Method.StartsWith("Template", StringComparison.Ordinal) ? -value : value;
+        if (s.Verified || s.OpeningBalance is not { } opening || s.ClosingBalance is not { } closing || s.ClosingDay is not null) return true;
+        var moved = closing - opening;
+        var mine = operations.Where(t => t.AccountId == s.AccountId).ToList();
+        return Math.Abs(moved) == Math.Abs(mine.Where(t => t.StatementId == s.Id).Sum(t => t.Amount))
+            || Math.Abs(moved) == Math.Abs(mine.Where(t => t.BookedDay >= s.PeriodStart && t.BookedDay <= s.PeriodEnd).Sum(t => t.Amount));
     }
 
     /// <summary>Stretches longer than <see cref="GapDays"/> between from and to that no statement covers.</summary>

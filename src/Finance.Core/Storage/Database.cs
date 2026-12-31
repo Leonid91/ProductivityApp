@@ -13,7 +13,7 @@ namespace ProductivityApp.Finance.Storage;
 /// </summary>
 public sealed class Database : IDisposable
 {
-    private const int SchemaVersion = 22;
+    private const int SchemaVersion = 23;
     private readonly SqliteConnection _cn;
     private readonly Lock _gate = new();
 
@@ -303,6 +303,13 @@ public sealed class Database : IDisposable
             if (!Query("PRAGMA table_info(transactions)", r => r.GetString(1)).Contains("deferred"))
                 Exec("ALTER TABLE transactions ADD COLUMN deferred INTEGER NOT NULL DEFAULT 0;");
             Exec("PRAGMA user_version = 22;");
+        }
+        if (version < 23)
+        {
+            // The day a statement's closing balance is of, when it is not its last day (see StatementRecord.ClosingDay).
+            if (!Query("PRAGMA table_info(statements)", r => r.GetString(1)).Contains("closing_day"))
+                Exec("ALTER TABLE statements ADD COLUMN closing_day TEXT;");
+            Exec("PRAGMA user_version = 23;");
         }
         if (created) SetSetting(Services.RegionSetup.DueSetting, "true");
     }
@@ -706,16 +713,16 @@ public sealed class Database : IDisposable
     public bool HasStatementHash(string hash) => Scalar("SELECT 1 FROM statements WHERE file_hash = $h", ("$h", hash)) is not null;
 
     public long AddStatement(StatementRecord s) => (long)Scalar("""
-        INSERT INTO statements(account_id, file_name, file_hash, period_start, period_end, opening, closing, verified, method, imported_at)
-        VALUES($a, $f, $h, $ps, $pe, $o, $c, $v, $m, $t) RETURNING id
+        INSERT INTO statements(account_id, file_name, file_hash, period_start, period_end, opening, closing, closing_day, verified, method, imported_at)
+        VALUES($a, $f, $h, $ps, $pe, $o, $c, $cd, $v, $m, $t) RETURNING id
         """,
         ("$a", s.AccountId), ("$f", s.FileName), ("$h", s.FileHash), ("$ps", s.PeriodStart is { } ps ? D(ps) : null),
-        ("$pe", s.PeriodEnd is { } pe ? D(pe) : null), ("$o", M(s.OpeningBalance)), ("$c", M(s.ClosingBalance)),
+        ("$pe", s.PeriodEnd is { } pe ? D(pe) : null), ("$o", M(s.OpeningBalance)), ("$c", M(s.ClosingBalance)), ("$cd", s.ClosingDay is { } cd ? D(cd) : null),
         ("$v", s.Verified ? 1 : 0), ("$m", s.Method), ("$t", T(s.ImportedAt)))!;
 
     public List<StatementRecord> Statements() => Query("""
         SELECT s.id, s.account_id, s.file_name, s.file_hash, s.period_start, s.period_end, s.opening, s.closing, s.verified, s.method, s.imported_at,
-               (SELECT COUNT(*) FROM transactions t WHERE t.statement_id = s.id)
+               (SELECT COUNT(*) FROM transactions t WHERE t.statement_id = s.id), s.closing_day
         FROM statements s ORDER BY s.period_end DESC, s.id DESC
         """, r => new StatementRecord
     {
@@ -723,6 +730,7 @@ public sealed class Database : IDisposable
         PeriodStart = r.IsDBNull(4) ? null : D(r.GetString(4)), PeriodEnd = r.IsDBNull(5) ? null : D(r.GetString(5)),
         OpeningBalance = M(r.GetValue(6)), ClosingBalance = M(r.GetValue(7)), Verified = r.GetInt32(8) == 1,
         Method = r.GetString(9), ImportedAt = T(r.GetString(10)), TransactionCount = r.GetInt32(11),
+        ClosingDay = r.IsDBNull(12) ? null : D(r.GetString(12)),
     });
 
     public void DeleteStatement(long id) => Exec("DELETE FROM statements WHERE id = $id", ("$id", id));

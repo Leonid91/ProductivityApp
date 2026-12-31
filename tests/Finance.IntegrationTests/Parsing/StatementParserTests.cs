@@ -149,4 +149,26 @@ public class StatementParserTests
         Assert.Equal((true, VerificationStatus.Verified), (parse.UsedOcr, parse.Status));
         Assert.Equal(spec.Transactions.Select(t => t.Amount), parse.Rows.Select(r => r.Amount));
     }
+
+    [Fact]
+    public async Task Parse_BalanceOfALaterDayAboveTheOperations_IsTheClosingBalanceOfThatDay()
+    {
+        var pdf = Testing.WebPageGenerator.Pdf("Solde au 15/11/2025 : 1 234,56 EUR", ["Date", "Libellé", "Débit", "Crédit"], ["03/11/2025", "Boulangerie Exemple", "4,50", ""],
+            ["05/11/2025", "Librairie Exemple", "20,00", ""], ["06/11/2025", "Pharmacie Exemple", "12,00", ""]);
+
+        var parse = StatementParser.Parse(await PdfReader.ReadAsync(pdf, TestContext.Current.CancellationToken), null, "EUR", format: DateFormat.DayMonthYear);
+
+        Assert.Equal((3, null, 1234.56m, new DateOnly(2025, 11, 15)), (parse.Rows.Count, parse.OpeningBalance, parse.ClosingBalance, parse.ClosingDay));
+    }
+
+    [Fact]
+    public async Task Parse_BalanceOnSomeLinesOnly_CountsTheOthersFromIt()
+    {
+        var pdf = Testing.WebPageGenerator.Pdf("Compte courant", ["Date", "Libellé", "Montant", "Solde"], ["03/11/2025", "Boulangerie Exemple", "-4,50", ""],
+            ["03/11/2025", "Librairie Exemple", "-20,00", "975,50"], ["05/11/2025", "Pharmacie Exemple", "-12,00", "963,50"], ["06/11/2025", "Cinema Exemple", "-9,00", ""]);
+
+        var parse = StatementParser.Parse(await PdfReader.ReadAsync(pdf, TestContext.Current.CancellationToken), null, "EUR", format: DateFormat.DayMonthYear);
+
+        Assert.Equal((4, 1000.00m, 954.50m), (parse.Rows.Count, parse.OpeningBalance, parse.ClosingBalance));
+    }
 }
