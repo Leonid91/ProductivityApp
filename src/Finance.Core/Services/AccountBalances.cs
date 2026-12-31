@@ -3,18 +3,19 @@ using ProductivityApp.Finance.Model;
 namespace ProductivityApp.Finance.Services;
 
 /// <summary>
-/// The balance of every account at the end of any day, worked out from the balances its statements give and its operations.
+/// The balance of every account at the end of any day, worked out from the balances its statements give or the person typed, and
+/// its operations.
 /// </summary>
 /// <remarks>
 /// A balance starts from the nearest one known before the day (a closing balance on its day, an opening balance on the day
 /// before its statement), then adds the operations up to the day; before the first one known, the operations in between are
-/// taken off it. Without any (a card's export often gives none) the account is counted from zero before its first operation:
+/// taken off it. One typed by hand comes before those of the statements on its day. Without any (a card's export often gives none) the account is counted from zero before its first operation:
 /// see <see cref="Known"/>.
 /// </remarks>
 public sealed class AccountBalances
 {
-    /// <summary>A balance a statement gives, at the end of a day, as money held (what is owed on a card is negative).</summary>
-    private sealed record Anchor(DateOnly Day, decimal Value, bool Closing, StatementRecord Statement);
+    /// <summary>A balance a statement gives (none: typed by hand), at the end of a day, as money held (what is owed on a card is negative).</summary>
+    private sealed record Anchor(DateOnly Day, decimal Value, bool Closing, StatementRecord? Statement);
 
     private sealed record Entry(Account Account, DateOnly First, DateOnly Last, List<Anchor> Anchors, DateOnly[] Days, decimal[] Sums);
 
@@ -29,7 +30,8 @@ public sealed class AccountBalances
     /// <summary>The card payments seen on one side only, in the order of the operations.</summary>
     public IReadOnlyList<Payment> LoosePayments { get; }
 
-    public AccountBalances(IReadOnlyList<Account> accounts, IReadOnlyList<StatementRecord> statements, IReadOnlyList<Transaction> operations)
+    public AccountBalances(IReadOnlyList<Account> accounts, IReadOnlyList<StatementRecord> statements, IReadOnlyList<Transaction> operations,
+        IReadOnlyList<TypedCash>? typed = null)
     {
         // A deferred purchase takes nothing from the account: the card's debit of the month does.
         var byAccount = operations.Where(t => !t.Deferred).GroupBy(t => t.AccountId).ToDictionary(g => g.Key, g => g.ToList());
@@ -50,7 +52,8 @@ public sealed class AccountBalances
             var byDay = ops.GroupBy(DayOf).OrderBy(g => g.Key).ToList();
             var sums = new decimal[byDay.Count];
             for (var i = 0; i < sums.Length; i++) sums[i] = (i == 0 ? 0 : sums[i - 1]) + byDay[i].Sum(t => t.Amount);
-            _entries[a.Id] = new Entry(a, days.Min(), days.Max(), Anchors(a, mine, ops), [.. byDay.Select(g => g.Key)], sums);
+            _entries[a.Id] = new Entry(a, days.Min(), days.Max(),
+                [.. Anchors(a, mine, ops), .. (typed ?? []).Where(c => c.AccountId == a.Id).Select(c => new Anchor(c.HoldsTo, c.Amount, true, null))], [.. byDay.Select(g => g.Key)], sums);
         }
         Accounts = [.. accounts.Where(a => _entries.ContainsKey(a.Id))];
 
@@ -69,11 +72,22 @@ public sealed class AccountBalances
     /// <summary>The first and the last day the account has data for.</summary>
     public (DateOnly First, DateOnly Last) Covered(long account) => (_entries[account].First, _entries[account].Last);
 
-    /// <summary>Whether a statement of the account gives a balance; without one it is counted from zero.</summary>
+    /// <summary>Whether a balance of the account is known, from a statement or typed by hand; without one it is counted from zero.</summary>
     public bool Known(long account) => _entries[account].Anchors.Count > 0;
 
-    /// <summary>The day and the statement of the latest balance known (null when none is).</summary>
-    public (DateOnly Day, StatementRecord Statement)? Latest(long account) =>
+    /// <summary>
+    /// The last day whose operations a balance typed now for the end of a day counts: that day once it is over, else today, or the
+    /// last day the account has data for when that is later.
+    /// </summary>
+    public DateOnly HoldsTo(long account, DateOnly day, DateOnly today)
+    {
+        var e = _entries[account];
+        var last = e.Anchors.Where(a => a.Statement is not null).Select(a => a.Day).Append(e.Last).Append(e.Days.Length > 0 ? e.Days[^1] : e.Last).Append(today).Max();
+        return day < last ? day : last;
+    }
+
+    /// <summary>The day of the latest balance known (null when none is), and the statement it is from (none when typed by hand).</summary>
+    public (DateOnly Day, StatementRecord? Statement)? Latest(long account) =>
         From(_entries[account], DateOnly.MaxValue) is { } x ? (x.Day, x.Statement) : null;
 
     /// <summary>The balance of the account at the end of a day, in its own currency.</summary>
@@ -89,8 +103,8 @@ public sealed class AccountBalances
     /// monthly statement of a deferred debit card starts again from nothing).
     /// </summary>
     private static Anchor? From(Entry e, DateOnly day) =>
-        e.Anchors.Where(a => a.Day <= day).OrderByDescending(a => a.Day).ThenByDescending(a => a.Closing == (a.Day == day)).FirstOrDefault()
-        ?? e.Anchors.OrderBy(a => a.Day).ThenByDescending(a => a.Closing).FirstOrDefault();
+        e.Anchors.Where(a => a.Day <= day).OrderByDescending(a => a.Day).ThenByDescending(a => a.Statement is null).ThenByDescending(a => a.Closing == (a.Day == day)).FirstOrDefault()
+        ?? e.Anchors.OrderBy(a => a.Day).ThenByDescending(a => a.Statement is null).ThenByDescending(a => a.Closing).FirstOrDefault();
 
     /// <summary>What the operations add up to at the end of a day.</summary>
     private static decimal UpTo(Entry e, DateOnly day)

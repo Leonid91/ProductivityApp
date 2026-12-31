@@ -157,3 +157,13 @@ public static class KnownBanks
     /// <summary>The bank whose statements and exports the reader is proven on.</summary>
     public const string National = "National Bank of Canada";
 }
+
+/// <summary>
+/// A balance of an account typed by hand: what it holds at the end of <see cref="Day"/>, in its own currency. HoldsTo: the last
+/// day whose operations it counts (the day itself, or the day it was typed on when the period was not over yet: the operations
+/// that come later are added to it).
+/// </summary>
+public sealed record TypedCash(long AccountId, DateOnly Day, DateOnly HoldsTo, decimal Amount);
+
+/// <summary>What the transfers of an account come to over a period, typed by hand, in the currency it was typed in.</summary>
+public sealed record TypedNet(long AccountId, DateOnly From, DateOnly To, string Currency, decimal Amount);

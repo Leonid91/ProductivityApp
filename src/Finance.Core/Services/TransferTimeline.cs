@@ -23,14 +23,18 @@ public sealed record TimelineLane(string Id, string Name, string Type, string? B
     /// <summary>The balance of the account over the period; null for the outside.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public TimelineCash? Cash { get; init; }
 
+    /// <summary>Whether <see cref="Net"/> was typed by hand for this very period.</summary>
+    public bool TypedNet { get; init; }
+
     /// <summary>The account of the line; null for the outside.</summary>
-    [JsonIgnore] public long? Account => Id.StartsWith('a') && long.TryParse(Id.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public long? Account => Id.StartsWith('a') && long.TryParse(Id.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
 }
 
 /// <summary>The balance of an account before the first day of a period and after its last one, everything counted, not only its transfers.</summary>
 /// <param name="Currency">The display currency, or that of the account without an exchange rate.</param>
-/// <param name="Known">Whether a file gives a balance of the account; without one it is counted from zero.</param>
-public sealed record TimelineCash(decimal Start, decimal End, string Currency, bool Known);
+/// <param name="Known">Whether a file gives a balance of the account, or one was typed; without one it is counted from zero.</param>
+/// <param name="TypedStart">Whether the balance at the start was typed by hand; <paramref name="TypedEnd"/>: the one at the end.</param>
+public sealed record TimelineCash(decimal Start, decimal End, string Currency, bool Known, bool TypedStart = false, bool TypedEnd = false);
 
 /// <summary>A bank: the lines of its accounts, one after the other, from <see cref="First"/>.</summary>
 public sealed record TimelineBank(string Name, int First, int Count);
@@ -158,6 +162,10 @@ public sealed record TransferTimeline(string Unit, List<string> Slots, List<Time
             Total("inside"), Total("between"), Total("outside", x => keys[x.To].Outside), Total("outside", x => keys[x.From].Outside && !keys[x.To].Outside),
             movements.Any(m => m.Lost is not null) ? movements.Sum(m => m.Lost ?? 0) : null);
     }
+
+    /// <summary>What the movements bring to an account less what they take from it: the net of its line.</summary>
+    public static decimal NetOf(IEnumerable<MovementView> movements, long account) => movements.Sum(m =>
+        (!m.ToOutside && m.ToAccount == account ? m.Amount : 0) - (!m.FromOutside && m.FromAccount == account ? m.Amount : 0));
 
     /// <summary>What reaches the other line of an event: the amount sent less what the banks kept on the way.</summary>
     public static decimal Arrived(TimelineEvent e) => Math.Max(0, e.Amount - (e.Lost ?? 0));

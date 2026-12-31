@@ -99,6 +99,9 @@ function css(t: Theme): string {
 .p-cell-edit{display:inline-block;max-width:100%;border:0;background:none;font:inherit;color:inherit;padding:${t.spacing(0.25)} ${t.spacing(1)};margin:0 -${t.spacing(1)};border-radius:18px;cursor:pointer;text-align:inherit;white-space:nowrap}
 .p-cell-edit:hover{background-color:${p.action.hover}}
 .p-cell-edit:focus-visible{outline:2px solid ${p.primary.main}}
+.p-cash-edit{cursor:text;outline:none}
+.p-cash-edit:hover rect{stroke:${p.text.secondary}}
+.p-cash-edit:focus-visible rect{stroke:${p.primary.main};stroke-width:2}
 .p-cell-input{font:inherit;font-size:13.5px;width:100%;box-sizing:border-box;border:0;outline:2px solid ${p.primary.main};border-radius:8px;padding:2px 6px;background:${p.background.paper};color:${p.text.primary};text-align:right}
 .p-tags{display:flex;flex-wrap:wrap;gap:${t.spacing(0.75)};align-items:center;min-height:26px;width:100%;border:0px solid;background:none;padding:${t.spacing(0.25)};margin:0 -${t.spacing(0.25)};border-radius:18px;cursor:pointer;font:inherit;text-align:left}
 .p-tag-x{display:inline-grid;place-items:center;width:15px;height:15px;margin:0 -${t.spacing(0.5)} 0 ${t.spacing(0.5)};padding:0;border:0;border-radius:50%;background:none;color:inherit;opacity:.6;cursor:pointer;flex:0 0 15px}

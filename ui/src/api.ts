@@ -12,7 +12,7 @@ export type Verification = 'verified' | 'mismatch' | 'noBalances' | 'noTransacti
 /** parentId: the category it is nested in (null at the top); color: '#rrggbb' or null; builtIn: comes with the app (cannot be deleted). */
 export interface Category { id: string; name: string; kind: CategoryKind; icon: string; parentId: string | null; color: string | null; builtIn: boolean }
 
-export type Settings = Record<'region' | 'setupDue' | 'newBankSystem' | 'amountFormat' | 'currency' | 'dateFormat' | 'theme' | 'reportsFolder' | 'periodTransfers' | 'calendarHideCardPayments' | 'calendarHideTransfers' | 'calendarHideInvestments' | 'pieShowAllCategories' | 'pieShowAllBrands' | 'chartsTopLevel', string> & Record<string, string>
+export type Settings = Record<'region' | 'setupDue' | 'newBankSystem' | 'amountFormat' | 'currency' | 'dateFormat' | 'theme' | 'reportsFolder' | 'periodTransfers' | 'calendarHideCardPayments' | 'calendarHideTransfers' | 'calendarHideInvestments' | 'pieShowAllCategories' | 'pieShowAllBrands' | 'chartsTopLevel' | 'confirmCashEdits', string> & Record<string, string>
 
 /** A tag the person made; operations counts the operations that carry it themselves (not through a category). */
 export interface Tag { id: number; name: string; color: string | null; operations: number }
@@ -160,8 +160,10 @@ export interface FlowDiagram { width: number; height: number; nodes: DiagramNode
 export interface TimelineLane { id: string; name: string; type: string; bank: string | null; outside: boolean; in: number; out: number; net: number; title?: string | null
   /** The money transfers put in the line: at the start of the period, then after each step (one per slot). */
   start: number; levels: number[]
-  /** The balance of the account at the start and at the end of the period (none for the outside); known: a file gives it, otherwise counted from 0. */
-  cash?: { start: number; end: number; currency: string; known: boolean } }
+  /** The balance of the account at the start and at the end of the period (none for the outside); known: a file gives it or it was typed, otherwise counted from 0; typed...: that amount was typed by hand. */
+  cash?: { start: number; end: number; currency: string; known: boolean; typedStart: boolean; typedEnd: boolean }
+  /** The account of the line, and whether its net was typed by hand for this period. */
+  account?: number; typedNet: boolean }
 /** A bank of the timeline: the lines of its accounts, from first. */
 export interface TimelineBank { name: string; first: number; count: number }
 /** Money moved from one line to another in one step of time; kind: inside a bank, between two banks, to or from the outside. */
@@ -549,6 +551,11 @@ export const api = {
     list: () => invoke<Account[]>('accounts.list'),
     /** The money held now, in the display currency (top of the window). */
     held: () => invoke<MoneyHeld>('accounts.held'),
+    /** The balance of an account at the start or the end of a period, typed by hand in the currency it is shown in (null: back to the one worked out). */
+    setCash: (id: number, from: string, to: string, atEnd: boolean, amount: number | null, currency: string) =>
+      invoke<null>('accounts.setCash', { id, from, to, atEnd, amount, currency }),
+    /** What the transfers of an account come to over a period, typed by hand (null: back to what they add up to). */
+    setNet: (id: number, from: string, to: string, amount: number | null, currency: string) => invoke<null>('accounts.setNet', { id, from, to, amount, currency }),
     add: (a: { bankId: number; name: string; kind: AccountKind; currency: string }) => invoke<Account>('accounts.add', a),
     /** bankId 0: no bank. */
     update: (a: Account, change: { name?: string; kind?: AccountKind; currency?: string; bankId?: number }) =>

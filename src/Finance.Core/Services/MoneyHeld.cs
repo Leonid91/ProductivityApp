@@ -6,7 +6,7 @@ namespace ProductivityApp.Finance.Services;
 /// An account in the money the person holds: its balance on the last day its data covers (<see cref="AsOf"/>), in its
 /// own currency, and converted to the display currency (null when no exchange rate is known). A credit card holds a
 /// negative amount while money is owed on it. FromStatement: the balance starts from one a statement printed (or its
-/// running balance), instead of from zero before the account's first operation.
+/// running balance) or the person typed, instead of from zero before the account's first operation.
 /// </summary>
 public sealed record HeldAccount(long Id, string Name, AccountKind Kind, string Currency, decimal Balance, DateOnly AsOf, decimal? Converted, bool FromStatement);
 
@@ -54,7 +54,7 @@ public sealed record MoneyHeldReport(string Currency, decimal Total, decimal InT
 /// </summary>
 /// <remarks>
 /// <para>An account's balance starts from the latest balance one of its statements gives (closing balance, or opening
-/// balance, or the running balance of an export), then adds the operations after it. A card's balance printed on a PDF
+/// balance, or the running balance of an export) or from one typed by hand, then adds the operations after it. A card's balance printed on a PDF
 /// statement is what is owed (positive); in a file export it is signed like the operations: both are read.</para>
 /// <para>Money that moves between the person's own accounts changes nothing. Money that leaves them for good (a
 /// purchase, a bill, a transfer to someone) is spent: nothing is missing. What is reported:</para>
@@ -74,9 +74,9 @@ public static class MoneyHeld
     public const int GapDays = 31;
 
     public static MoneyHeldReport Compute(IReadOnlyList<Account> accounts, IReadOnlyList<StatementRecord> statements, IReadOnlyList<Transaction> operations,
-        string currency, DateOnly today, TransferMatcher.Converter convert)
+        string currency, DateOnly today, TransferMatcher.Converter convert, IReadOnlyList<TypedCash>? typed = null)
     {
-        var balances = new AccountBalances(accounts, statements, operations);
+        var balances = new AccountBalances(accounts, statements, operations, typed);
         // A deferred purchase takes nothing from the account: the card's debit of the month does.
         operations = [.. operations.Where(t => !t.Deferred)];
         var statementsOf = statements.GroupBy(s => s.AccountId).ToDictionary(g => g.Key, g => g.ToList());
@@ -87,13 +87,13 @@ public static class MoneyHeld
         {
             var (start, end) = balances.Covered(a.Id);
             var latest = balances.Latest(a.Id);
-            var balance = balances.At(a.Id, DateOnly.MaxValue);
+            var balance = Math.Round(balances.At(a.Id, DateOnly.MaxValue), 2, MidpointRounding.AwayFromZero);
             var converted = convert(balance, a.Currency, currency, today) is { } c ? Math.Round(c, 2, MidpointRounding.AwayFromZero) : (decimal?)null;
             held.Add(new HeldAccount(a.Id, a.Name, a.Kind, a.Currency, balance, end, converted, latest is not null));
 
             if (latest is null) issues.Add(new HeldIssue(HeldIssueKind.OpeningUnknown, a.Id, a.Name, 0, start, null, 0, []));
-            else if (!AddsUp(latest.Value.Statement, operations))
-                issues.Add(new HeldIssue(HeldIssueKind.NotVerified, a.Id, a.Name, 0, latest.Value.Statement.PeriodStart, latest.Value.Statement.PeriodEnd, 0, []));
+            else if (latest.Value.Statement is { } statement && !AddsUp(statement, operations))
+                issues.Add(new HeldIssue(HeldIssueKind.NotVerified, a.Id, a.Name, 0, statement.PeriodStart, statement.PeriodEnd, 0, []));
             foreach (var (from, to) in Gaps(statementsOf.GetValueOrDefault(a.Id) ?? [], latest?.Day ?? start, end))
                 issues.Add(new HeldIssue(HeldIssueKind.Gap, a.Id, a.Name, 0, from, to, 0, []));
             if (converted is null) issues.Add(new HeldIssue(HeldIssueKind.NoRate, a.Id, a.Name, 0, null, null, 0, []));

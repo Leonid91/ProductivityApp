@@ -83,6 +83,8 @@ internal sealed class AppServices : IDisposable
         ["calendarRates"] = "",
         // Charts by first-level category, nested categories counted in theirs ("true"), or by every category ("false").
         ["chartsTopLevel"] = "true",
+        // Asks before an amount typed by hand in "Transfers over time" (Net moved, Start cash, End cash) is kept.
+        ["confirmCashEdits"] = "false",
         // Names of the three kinds of operation the categories sit under (renamed in Categories).
         ["section.expense"] = "Expenses",
         ["section.income"] = "Income",
@@ -236,7 +238,7 @@ internal sealed class AppServices : IDisposable
                 throw new DirectoryNotFoundException("This folder does not exist.");
             case "periodTransfers" when value is not ("separate" or "table" or "hidden" or "inline"):
                 throw new ArgumentException("Unknown choice.");
-            case "calendarHideCardPayments" or "calendarHideTransfers" or "calendarHideInvestments" or "pieShowAllCategories" or "pieShowAllBrands" or "chartsTopLevel" or "hideAmounts" when value is not ("true" or "false"):
+            case "calendarHideCardPayments" or "calendarHideTransfers" or "calendarHideInvestments" or "pieShowAllCategories" or "pieShowAllBrands" or "chartsTopLevel" or "confirmCashEdits" or "hideAmounts" when value is not ("true" or "false"):
                 throw new ArgumentException("Unknown choice.");
             case "hoursPerWeek" when !int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var hours) || hours is < 1 or > 168:
                 throw new ArgumentException("The hours of a week are a whole number from 1 to 168.");
@@ -261,7 +263,7 @@ internal sealed class AppServices : IDisposable
             case "updateLater" when value.Length > 0 && !Version.TryParse(value, out _):
                 throw new ArgumentException("Unknown version.");
             case "updateLater" or "currency" or "ratesSource" or "dateFormat" or "amountFormat" or "region" or "newBankSystem" or "theme" or "reportsFolder" or "window" or "periodTransfers" or "hideAmounts"
-                or "calendarHideCardPayments" or "calendarHideTransfers" or "calendarHideInvestments" or "pieShowAllCategories" or "pieShowAllBrands" or "chartsTopLevel"
+                or "calendarHideCardPayments" or "calendarHideTransfers" or "calendarHideInvestments" or "pieShowAllCategories" or "pieShowAllBrands" or "chartsTopLevel" or "confirmCashEdits"
                 or "hoursPerWeek" or "grossSalary" or "grossSalaryCurrency" or "grossSalaryPer" or "calendarRates"
                 or "section.expense" or "section.income" or "section.transfer" or "weekendDays" or "calendarFirstDay":
             case not null when key.StartsWith("order.", StringComparison.Ordinal):

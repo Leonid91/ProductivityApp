@@ -4,7 +4,7 @@
 
 ### Windows
 
-1. Download [ProductivityApp-0.2.11-windows-x64-setup.exe](release/ProductivityApp-0.2.11-windows-x64-setup.exe).
+1. Download [ProductivityApp-0.2.12-windows-x64-setup.exe](release/ProductivityApp-0.2.12-windows-x64-setup.exe).
 2. Double-click it.
 3. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**.
 4. Choose your region, check the settings, then click **Install**.
@@ -16,8 +16,8 @@ The app opens. Later, open ProductivityApp from the Start menu.
 The app needs macOS 14 or later.
 
 1. Download the zip file for your processor:
-   - Apple processor: [ProductivityApp-0.2.11-macos-apple-silicon.zip](release/ProductivityApp-0.2.11-macos-apple-silicon.zip)
-   - Intel processor: [ProductivityApp-0.2.11-macos-intel.zip](release/ProductivityApp-0.2.11-macos-intel.zip)
+   - Apple processor: [ProductivityApp-0.2.12-macos-apple-silicon.zip](release/ProductivityApp-0.2.12-macos-apple-silicon.zip)
+   - Intel processor: [ProductivityApp-0.2.12-macos-intel.zip](release/ProductivityApp-0.2.12-macos-intel.zip)
 2. Double-click the zip file.
 3. In Terminal, run:
 
@@ -35,12 +35,12 @@ The app opens. Later, open ProductivityApp from the Applications folder.
 #### Debian and Ubuntu
 
 1. Download the package for your processor:
-   - x64 processor: [productivityapp_0.2.11_amd64.deb](release/productivityapp_0.2.11_amd64.deb)
-   - ARM processor: [productivityapp_0.2.11_arm64.deb](release/productivityapp_0.2.11_arm64.deb)
+   - x64 processor: [productivityapp_0.2.12_amd64.deb](release/productivityapp_0.2.12_amd64.deb)
+   - ARM processor: [productivityapp_0.2.12_arm64.deb](release/productivityapp_0.2.12_arm64.deb)
 2. In the download folder, run (on ARM, replace `amd64` with `arm64`):
 
    ```bash
-   sudo apt install ./productivityapp_0.2.11_amd64.deb
+   sudo apt install ./productivityapp_0.2.12_amd64.deb
    ```
 
 3. Choose your region and check the settings when the installation asks for them.
@@ -50,12 +50,12 @@ The app opens. Later, open ProductivityApp from the Applications folder.
 
 1. With the package manager, install WebKitGTK 4.1, libnotify, and Tesseract with its English and French data.
 2. Download the archive for your processor:
-   - x64 processor: [ProductivityApp-0.2.11-linux-x64.tar.gz](release/ProductivityApp-0.2.11-linux-x64.tar.gz)
-   - ARM processor: [ProductivityApp-0.2.11-linux-arm64.tar.gz](release/ProductivityApp-0.2.11-linux-arm64.tar.gz)
+   - x64 processor: [ProductivityApp-0.2.12-linux-x64.tar.gz](release/ProductivityApp-0.2.12-linux-x64.tar.gz)
+   - ARM processor: [ProductivityApp-0.2.12-linux-arm64.tar.gz](release/ProductivityApp-0.2.12-linux-arm64.tar.gz)
 3. In the download folder, run (on ARM, replace `x64` with `arm64`):
 
    ```bash
-   tar -xzf ProductivityApp-0.2.11-linux-x64.tar.gz
+   tar -xzf ProductivityApp-0.2.12-linux-x64.tar.gz
    ./ProductivityApp/ProductivityApp --setup
    ```
 

@@ -419,6 +419,7 @@ function General({ confirm, onEditRates }: { confirm: (c: Confirm) => void; onEd
         <Row label="Gross salary">
           <GrossSalaryFields />
         </Row>
+        <Toggle label="Ask before changing Net moved, Start cash or End cash" setting="confirmCashEdits" />
       </SectionCard>
 
       <SectionCard title="Data">

@@ -247,7 +247,18 @@ internal static class Api
         b.Register("accounts.list", _ => s.Db.Accounts());
         // The money held now (top of the window), in the display currency, with what keeps it from being exact.
         b.Register("accounts.held", _ => MoneyHeld.Compute(s.Db.Accounts(), s.Db.Statements(), s.Db.AllTransactions(), s.Setting("currency"),
-            DateOnly.FromDateTime(DateTime.Today), (amount, from, to, day) => s.Rates.Convert(amount, from, to, day)?.Amount));
+            DateOnly.FromDateTime(DateTime.Today), (amount, from, to, day) => s.Rates.Convert(amount, from, to, day)?.Amount, s.Db.TypedCash()));
+        // An amount of "Transfers over time" typed by hand, in the currency it was shown in (no amount: back to the one worked out).
+        b.Register("accounts.setCash", p =>
+        {
+            s.Summaries.SetCash(p.Get<long>("id"), ParseDate(p.Get<string>("from")), ParseDate(p.Get<string>("to")), p.Get<bool>("atEnd"), p.Opt<decimal?>("amount"), p.Get<string>("currency"), s.Rates);
+            return null;
+        });
+        b.Register("accounts.setNet", p =>
+        {
+            s.Summaries.SetNet(p.Get<long>("id"), ParseDate(p.Get<string>("from")), ParseDate(p.Get<string>("to")), p.Opt<decimal?>("amount"), p.Get<string>("currency"));
+            return null;
+        });
         b.Register("accounts.add", p =>
         {
             // An account added by hand, at one of the person's banks (Settings > Bank Configuration).

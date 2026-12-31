@@ -2239,3 +2239,26 @@ real app with `tools/e2e/perf.mjs`.
 - Unit 5922/5922. Integration 1592/1594, 2 skipped. Page 67/67. 0 compiler warnings.
 - End-to-end: start and end cash 13/13 (balances.mjs, WebView2). The other end-to-end checks were not run again.
 - Not run on a real Mac or Linux computer.
+
+## December 31st, 2026 - Net moved, start and end cash typed by hand - Commit 80
+
+### Added
+- Transfers over time: Net moved, Start cash and End cash are typed again in place, also on the whole screen. Enter or leaving
+  the field keeps the amount, Escape leaves it as it was, an empty field goes back to the amount of the files. Pointed at, an
+  amount typed says "Typed by hand".
+- A start or end cash typed is the balance of the account on that day: the other periods and the Total of the window are
+  counted from it, up to the next balance a file gives. For a period not over yet, the operations that come later are added.
+- A net typed is for its account and its period; a longer period counts it instead of the transfers of that period. It moves
+  no balance and no transfer of the drawing.
+- Settings > Analytics: "Ask before changing Net moved, Start cash or End cash", off at first. On, a question shows the amount
+  before and after, with Confirm and Revert.
+- Database version 24: the amounts typed (they go with their account when it is deleted).
+
+### Changed
+- run.mjs points at a transfer once it is out from under the columns on the right.
+
+### Checked
+- Unit 5922/5922. Integration 1630/1632, 2 skipped. Page 83/83. 0 compiler warnings.
+- End-to-end: 280/280 (WebView2). Start and end cash 28/28 (balances.mjs). Deferred expenses 14/14. Transfers 18/18.
+  Possible duplicates 16/16.
+- Not run on a real Mac or Linux computer.

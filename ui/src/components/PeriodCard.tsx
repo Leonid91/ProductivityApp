@@ -859,7 +859,7 @@ export const PeriodCard = memo(function PeriodCard({ from, to, granularity, curr
             // Money moved between the accounts of every bank, in the display currency: over time, then in total.
             partsShown > 0 && (kept === null || kept > 0) && (
               <Box data-transfers sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2.5, mt: 2.5 }}>
-                <TransferTimelineChart timeline={report.global.timeline} currency={report.currency} />
+                <TransferTimelineChart timeline={report.global.timeline} currency={report.currency} period={report} />
                 <Box data-flow-card>
                   <FlowChart diagram={report.global.diagram} flows={report.global.flows} currency={report.currency} />
                 </Box>

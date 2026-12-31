@@ -2,10 +2,14 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Box, Dialog, IconButton, Tooltip, Typography, useTheme } from '@mui/material'
 import OpenInFull from '@mui/icons-material/OpenInFullRounded'
 import Close from '@mui/icons-material/CloseRounded'
+import { api } from '../api'
 import type { TimelineEvent, TimelineLane, TransferTimeline as Timeline } from '../api'
 import { useApp } from '../AppContext'
+import { typedAmount } from '../currency'
 import { formatDate, money, moneyBeside, monthName, parts, plural, useMoney } from '../format'
 import { useAmountsHidden } from '../mask'
+import { signedAmount } from '../typedAmount'
+import { ConfirmDialog } from './common'
 import { Legend } from './FlowChart'
 
 /**
@@ -20,7 +24,8 @@ import { Legend } from './FlowChart'
  * their labels: a long period is wider than the page and scrolls sideways, the names of the accounts and what they
  * gained or gave staying in sight on both sides; it can also be opened on the whole screen. The largest transfers are
  * written beside their arrow (as many as fit without covering one another or the streams), every one on hover. On the
- * right, what each account gained or gave over the period, then its balance at the start and at the end of it.
+ * right, what each account gained or gave over the period, then its balance at the start and at the end of it, each
+ * typed again in place.
  */
 
 const LEFT = 196, TOP = 46
@@ -33,8 +38,17 @@ const STEP_BUSY = 150, STEP_TIGHT = 110
 /** The same when the drawing must fit a given width (the PDF). */
 const STEP_FIT = 70
 
+/** The days of the period drawn: with them, the amounts on the right can be typed. */
+interface Days { from: string; to: string }
+type Column = 'net' | 'start' | 'end'
+
 /** How the drawing is laid out: the width it has, that of the columns on its right, fitted into it (no wider), drawn on the whole screen (taller). */
 interface Room { width: number; right: number; fit?: boolean; big?: boolean }
+
+/** What is said of an amount typed by hand. */
+const BY_HAND = 'Typed by hand'
+/** The amount being typed: its column and line, and once the person is asked to confirm it, the amount (null: back to the one worked out). */
+interface Editing { column: Column; lane: number; text: string; asked: { amount: number | null } | null }
 
 interface Placed {
   e: TimelineEvent; i: number
@@ -283,10 +297,11 @@ function mix(color: string, paper: string, share: number) {
 }
 
 /** The drawing of the transfers over time (see layoutTimeline): as wide as it needs, scrolled sideways when wider than its room. */
-function Drawing({ t, currency, fit: fitted = false, big = false }: { t: Timeline; currency: string; fit?: boolean; big?: boolean }) {
+function Drawing({ t, currency, period, fit: fitted = false, big = false }: { t: Timeline; currency: string; period?: Days; fit?: boolean; big?: boolean }) {
   const moneyOf = useMoney()
   const theme = useTheme()
-  const { settings } = useApp()
+  const { settings, dataChanged, fail } = useApp()
+  const hidden = useAmountsHidden()
   const [hover, setHover] = useState<number | null>(null)
   // The width it has (followed when the window is resized).
   const box = useRef<HTMLDivElement>(null)
@@ -312,13 +327,14 @@ function Drawing({ t, currency, fit: fitted = false, big = false }: { t: Timelin
   const signed = (v: number) => (v > 0 ? theme.palette.money.positive : v < 0 ? theme.palette.money.negative : theme.palette.text.primary)
   const cash = (at: 'start' | 'end') => (l: TimelineLane) => l.cash && {
     text: money(l.cash[at], l.cash.currency),
-    hint: l.cash.known ? '' : 'Not in files, counted from 0',
+    value: l.cash[at], currency: l.cash.currency, typed: at === 'start' ? l.cash.typedStart : l.cash.typedEnd,
+    hint: (at === 'start' ? l.cash.typedStart : l.cash.typedEnd) ? BY_HAND : l.cash.known ? '' : 'Not in files, counted from 0',
     color: !l.cash.known ? theme.palette.warning.main : l.cash[at] < 0 ? theme.palette.money.negative : theme.palette.text.primary,
   }
   const columns = [
-    { key: 'net', head: 'Net moved', cell: (l: TimelineLane) => ({ text: money(l.net, currency, { sign: true }), color: signed(l.net), hint: '' }) },
-    { key: 'start', head: 'Start cash', cell: cash('start') },
-    { key: 'end', head: 'End cash', cell: cash('end') },
+    { key: 'net' as Column, head: 'Net moved', cell: (l: TimelineLane) => ({ text: money(l.net, currency, { sign: true }), value: l.net, currency, typed: l.typedNet, color: signed(l.net), hint: l.typedNet ? BY_HAND : '' }) },
+    { key: 'start' as Column, head: 'Start cash', cell: cash('start') },
+    { key: 'end' as Column, head: 'End cash', cell: cash('end') },
   ].map((c) => {
     const cells = t.lanes.map((l) => (l.outside ? undefined : c.cell(l)))
     return { ...c, cells, width: Math.max(84, ...cells.map((v) => (v ? v.text.length * 7.4 + 18 : 0))) }
@@ -366,17 +382,21 @@ function Drawing({ t, currency, fit: fitted = false, big = false }: { t: Timelin
     </>
   )
   // What each account gained or gave, then its balance at the start and at the end of the period, on the right.
+  const editable = !!period && !fitted && !hidden
+  const offsets = columns.map((_, n) => COL_EDGE + columns.slice(0, n).reduce((sum, c) => sum + c.width + COL_GAP, 0))
   const nets = (from: number) => {
-    let x = from + COL_EDGE
-    return columns.map((c) => {
-      const at = x
-      x += c.width + COL_GAP
+    return columns.map((c, n) => {
+      const at = from + offsets[n]
       return (
         <g key={c.key}>
           <text x={at + c.width / 2} y={24} fontSize={11.5} fontWeight={650} fill={theme.palette.text.secondary} textAnchor="middle">{c.head}</text>
           {c.cells.map((v, i) => v && (
             <Tooltip key={'v' + t.lanes[i].id} title={v.hint} enterDelay={100} placement="top">
-              <g {...(v.hint && { 'data-timeline-hint': '', style: { pointerEvents: 'auto' as const } })}>
+              <g {...(v.hint && { 'data-timeline-hint': '' })} {...((v.hint || editable) && { style: { pointerEvents: 'auto' as const } })}
+                {...(editable && t.lanes[i].account != null && {
+                  className: 'p-cash-edit', role: 'button', tabIndex: 0, 'aria-label': `Change ${c.head} of ${full(t.lanes[i])}: ${v.text}`, onClick: () => edit(c.key, i),
+                  onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); edit(c.key, i) } },
+                })}>
                 <rect x={at} y={lay.laneY[i] - 15} width={c.width} height={30} rx={9} fill={color(i)} fillOpacity={dark ? 0.2 : 0.14} />
                 <text {...{ [`data-timeline-${c.key}`]: '' }} x={at + c.width / 2} y={lay.laneY[i] + 4.5} fontSize={12.5} fontWeight={700} fill={v.color} textAnchor="middle" className="tnum">{v.text}</text>
               </g>
@@ -386,6 +406,58 @@ function Drawing({ t, currency, fit: fitted = false, big = false }: { t: Timelin
       )
     })
   }
+  // An amount of the columns typed again in place: Enter or leaving the field keeps it (asked first when Settings say so),
+  // Escape leaves it as it was, an empty field goes back to the amount worked out.
+  const [editing, setEditing] = useState<Editing | null>(null)
+  const ended = useRef(false)
+  const edit = (column: Column, lane: number) => {
+    const v = columns.find((c) => c.key === column)?.cells[lane]
+    if (!v) return
+    ended.current = false
+    setEditing({ column, lane, text: typedAmount(v.value), asked: null })
+  }
+  const stop = () => { ended.current = true; setEditing(null) }
+  const cellOf = (e: Editing) => {
+    const n = columns.findIndex((c) => c.key === e.column)
+    const v = columns[n]?.cells[e.lane]
+    return v && { ...v, head: columns[n].head, width: columns[n].width, x: (scrolls ? width - right : X1) + offsets[n], lane: t.lanes[e.lane] }
+  }
+  const keep = (e: Editing, amount: number | null) => {
+    const v = cellOf(e)
+    stop()
+    if (!v || !period || v.lane.account == null) return
+    const saved = e.column === 'net' ? api.accounts.setNet(v.lane.account, period.from, period.to, amount, v.currency)
+      : api.accounts.setCash(v.lane.account, period.from, period.to, e.column === 'end', amount, v.currency)
+    saved.then(dataChanged, fail)
+  }
+  const typedIn = (e: Editing, entered: boolean) => {
+    if (ended.current || e.asked) return
+    const v = cellOf(e)
+    const amount = signedAmount(e.text)
+    // Not an amount: Enter leaves the field open (in red), leaving it changes nothing.
+    if (amount === null && entered) return
+    if (!v || amount === null || (amount === '' ? !v.typed : Math.round(amount * 100) === Math.round(v.value * 100))) { stop(); return }
+    const next = { amount: amount === '' ? null : amount }
+    if (settings.confirmCashEdits === 'true') setEditing({ ...e, asked: next })
+    else keep(e, next.amount)
+  }
+  const cell = editing && editable ? cellOf(editing) : undefined
+  const field = editing && cell && (
+    <>
+      <input className="p-cell-input tnum" data-timeline-input={editing.column} autoFocus aria-label={`${cell.head} of ${full(cell.lane)}`} aria-invalid={signedAmount(editing.text) === null} inputMode="decimal"
+        value={editing.text} readOnly={editing.asked !== null}
+        style={{ position: 'absolute', left: cell.x, top: lay.laneY[editing.lane] - 15, width: cell.width, height: 30, padding: '2px 4px', textAlign: 'center', fontSize: 12.5, fontWeight: 700,
+          ...(signedAmount(editing.text) === null && { outlineColor: theme.palette.error.main }) }}
+        onFocus={(e) => e.target.select()} onChange={(e) => setEditing({ ...editing, text: e.target.value })} onBlur={() => typedIn(editing, false)}
+        onKeyDown={(e) => { if (e.key === 'Enter') typedIn(editing, true); if (e.key === 'Escape') { e.stopPropagation(); stop() } }} />
+      {editing.asked && (
+        <ConfirmDialog open title={`Change ${cell.head} of ${cell.lane.name}?`} confirm="Confirm" cancel="Revert"
+          body={(editing.asked.amount === null ? `${cell.text} goes back to the amount from your files.`
+            : `${cell.text} → ${money(editing.asked.amount, cell.currency, { sign: editing.column === 'net' })}.`) + ' Other periods may change too.'}
+          onClose={stop} onConfirm={() => keep(editing, editing.asked!.amount)} />
+      )}
+    </>
+  )
   // The edge of the boxes of the banks on one side, the drawing scrolling under it.
   const clip = useId()
   const edge = (left: boolean, w: number) => (
@@ -459,15 +531,16 @@ function Drawing({ t, currency, fit: fitted = false, big = false }: { t: Timelin
           </svg>
         </>
       )}
+      {field}
     </Box>
   )
 }
 
 /**
  * The transfers of a period over time, with their totals; opened on the whole screen at will. `fit`: drawn no wider
- * than its room (the PDF).
+ * than its room (the PDF). `period`: its days, for the amounts on the right to be typed.
  */
-export function TransferTimelineChart({ timeline: t, currency, fit = false }: { timeline: Timeline; currency: string; fit?: boolean }) {
+export function TransferTimelineChart({ timeline: t, currency, period, fit = false }: { timeline: Timeline; currency: string; period?: Days; fit?: boolean }) {
   useAmountsHidden()
   const [whole, setWhole] = useState(false)
   const totals = (
@@ -485,7 +558,7 @@ export function TransferTimelineChart({ timeline: t, currency, fit = false }: { 
       {totals}
       {t.lanes.length === 0
         ? <Typography color="text.secondary" sx={{ py: 5, textAlign: 'center' }}>No transfers in this period</Typography>
-        : <Drawing t={t} currency={currency} fit={fit} />}
+        : <Drawing t={t} currency={currency} period={period} fit={fit} />}
       {/* After the drawing (the drawing is the first picture of the card), shown at its top right. */}
       {!fit && t.lanes.length > 0 && (
         <IconButton data-timeline-whole aria-label="Full screen" size="small" onClick={() => setWhole(true)} sx={{ position: 'absolute', top: 14, right: 14 }}><OpenInFull fontSize="small" /></IconButton>
@@ -498,7 +571,7 @@ export function TransferTimelineChart({ timeline: t, currency, fit = false }: { 
               <IconButton aria-label="Close" onClick={() => setWhole(false)}><Close /></IconButton>
             </Box>
             {totals}
-            <Drawing t={t} currency={currency} big />
+            <Drawing t={t} currency={currency} period={period} big />
           </Box>
         </Dialog>
       )}

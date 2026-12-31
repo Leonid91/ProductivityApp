@@ -281,7 +281,7 @@ public sealed class SummaryService(Database db)
         {
             if (_balances is { } b && b.Version == db.Version) return b.Balances;
             var version = db.Version;
-            var balances = new AccountBalances(db.Accounts(), db.Statements(), db.AllTransactions());
+            var balances = new AccountBalances(db.Accounts(), db.Statements(), db.AllTransactions(), db.TypedCash());
             _balances = (version, balances);
             return balances;
         }
@@ -291,26 +291,109 @@ public sealed class SummaryService(Database db)
     /// The timeline with the balance of each account before the first day of the period and after its last one (today at the
     /// latest), as the bank has it: every operation counts, on the day the account moves; purchases of a deferred debit card
     /// count in its debit. Each balance is at the rate of its day: a period starts with what the one before it ended with.
-    /// (Before the first rate known: at that of the period's end. Without any: in the currency of the account.)
+    /// (Before the first rate known: at that of the period's end. Without any: in the currency of the account.) Amounts typed by
+    /// hand come first.
     /// </summary>
     private TransferTimeline WithCash(TransferTimeline timeline, DateOnly from, DateOnly to, string currency, ExchangeRates rates, RateSource source)
     {
         if (timeline.Lanes.Count == 0) return timeline;
         var balances = Balances();
         var accounts = balances.Accounts.ToDictionary(a => a.Id);
-        var today = DateOnly.FromDateTime(DateTime.Today);
-        var last = to < today ? to : today;
+        var typed = db.TypedCash().Select(c => (c.AccountId, c.Day)).ToHashSet();
+        var before = from.AddDays(-1);
         TimelineCash? CashOf(TimelineLane lane)
         {
             if (lane.Account is not { } id || !accounts.TryGetValue(id, out var a)) return null;
-            var (start, end) = (balances.At(id, from.AddDays(-1)), balances.At(id, to));
+            var (start, end) = (balances.At(id, before), balances.At(id, to));
             decimal? In(decimal amount, DateOnly day) => amount == 0 ? 0
-                : (rates.Convert(source, amount, a.Currency, currency, day < last ? day : last) ?? rates.Convert(source, amount, a.Currency, currency, last)) is { } c
-                    ? Math.Round(c.Amount, 2, MidpointRounding.AwayFromZero) : null;
-            return In(start, from.AddDays(-1)) is { } before && In(end, to) is { } after
-                ? new TimelineCash(before, after, currency, balances.Known(id)) : new TimelineCash(start, end, a.Currency, balances.Known(id));
+                : AtRateOf(day, to, d => rates.Convert(source, amount, a.Currency, currency, d)) is { } c ? Cents(c.Amount) : null;
+            var cash = In(start, before) is { } first && In(end, to) is { } last
+                ? new TimelineCash(first, last, currency, balances.Known(id)) : new TimelineCash(Cents(start), Cents(end), a.Currency, balances.Known(id));
+            return cash with { TypedStart = typed.Contains((id, before)), TypedEnd = typed.Contains((id, to)) };
         }
-        return timeline with { Lanes = [.. timeline.Lanes.Select(l => l with { Cash = CashOf(l) })] };
+        var nets = db.TypedNets();
+        return timeline with { Lanes = [.. timeline.Lanes.Select(l => WithTypedNet(l with { Cash = CashOf(l) }, nets, from, to, currency, rates, source))] };
+    }
+
+    private static decimal Cents(decimal amount) => Math.Round(amount, 2, MidpointRounding.AwayFromZero);
+
+    /// <summary>Converts at the rate of a day of a period (today's when it is not over), or at that of its end when none is known for the day.</summary>
+    private static Converted? AtRateOf(DateOnly day, DateOnly to, Func<DateOnly, Converted?> convert)
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var last = to < today ? to : today;
+        return convert(day < last ? day : last) ?? convert(last);
+    }
+
+    /// <summary>
+    /// The line with its net as typed by hand for this very period; else with, for each shorter period inside this one whose net
+    /// was typed (the longest ones first, none counted twice), what was typed instead of what its transfers come to. A period is
+    /// inside when every operation of the account in it is: all the data starts at its first operation, not with its month.
+    /// </summary>
+    private TimelineLane WithTypedNet(TimelineLane lane, List<TypedNet> typed, DateOnly from, DateOnly to, string currency, ExchangeRates rates, RateSource source)
+    {
+        if (lane.Account is not { } id) return lane;
+        var ofAccount = typed.Where(n => n.AccountId == id).ToList();
+        if (ofAccount.Count == 0) return lane;
+        var days = db.AllTransactions().Where(t => t.AccountId == id).Select(t => t.Date).ToList();
+        bool Inside(TypedNet n) => (n.From >= from && n.To <= to) || (days.Any(d => d >= n.From && d <= n.To) && days.All(d => d < n.From || d > n.To || (d >= from && d <= to)));
+        // In the currency shown; one without a rate counts for nothing.
+        var mine = ofAccount.Where(Inside)
+            .Select(n => (n.From, n.To, Amount: AtRateOf(n.To, n.To, d => rates.Convert(source, n.Amount, n.Currency, currency, d))?.Amount))
+            .Where(n => n.Amount is not null).OrderByDescending(n => n.To.DayNumber - n.From.DayNumber).ToList();
+        if (mine.FirstOrDefault(n => n.From == from && n.To == to).Amount is { } asTyped) return lane with { Net = asTyped, TypedNet = true };
+        var counted = new List<(DateOnly From, DateOnly To)>();
+        var net = lane.Net;
+        foreach (var n in mine)
+        {
+            if (counted.Any(c => n.From <= c.To && c.From <= n.To)) continue;
+            counted.Add((n.From, n.To));
+            net += n.Amount!.Value - TransferTimeline.NetOf(MovementsOf(n.From, n.To, currency, rates, source), id);
+        }
+        return lane with { Net = net };
+    }
+
+    /// <summary>The movements of a period between two places, in the display currency.</summary>
+    private List<MovementView> MovementsOf(DateOnly from, DateOnly to, string currency, ExchangeRates rates, RateSource source)
+    {
+        var txs = ConvertAll([.. db.Transactions(from, to).Where(t => !t.Deferred)], currency, rates, source, "").Converted;
+        return Between(Movements.Build(txs, History().ById, db.Accounts().ToDictionary(a => a.Id), db.Banks().ToDictionary(b => b.Id, b => b.Name)));
+    }
+
+    /// <summary>The movements between two places: a transfer inside one account (a file holding two of them) goes nowhere on the drawings.</summary>
+    private static List<MovementView> Between(IEnumerable<MovementView> movements) => [.. movements.Where(m => m.FromAccount is null || m.FromAccount != m.ToAccount)];
+
+    /// <summary>
+    /// Keeps the balance of an account typed by hand for the start of a period (the end of the day before it) or for its end, in
+    /// <paramref name="currency"/>, the one it was shown in; without an amount, forgets the one typed.
+    /// </summary>
+    public void SetCash(long account, DateOnly from, DateOnly to, bool atEnd, decimal? amount, string currency, ExchangeRates rates)
+    {
+        var (balances, day) = (Balances(), atEnd ? to : from.AddDays(-1));
+        var a = Typable(balances, account, from, to, amount);
+        if (amount is not { } typed) { db.DeleteTypedCash(account, day); return; }
+        // Converted as finely as it is stored: shown in the currency it was typed in, it reads as typed.
+        const decimal fine = 100_000_000m;
+        var source = rates.Source;
+        var own = a.Currency == currency ? typed
+            : AtRateOf(day, to, d => rates.Convert(source, typed * fine, currency, a.Currency, d))?.Amount / fine ?? throw new ArgumentException($"No exchange rate from {currency} to {a.Currency}.");
+        db.SaveTypedCash(new TypedCash(account, day, balances.HoldsTo(account, day, DateOnly.FromDateTime(DateTime.Today)), own));
+    }
+
+    /// <summary>Keeps what the transfers of an account come to over a period, typed by hand; without an amount, forgets it.</summary>
+    public void SetNet(long account, DateOnly from, DateOnly to, decimal? amount, string currency)
+    {
+        Typable(Balances(), account, from, to, amount);
+        if (amount is { } typed) db.SaveTypedNet(new TypedNet(account, from, to, currency, typed));
+        else db.DeleteTypedNet(account, from, to);
+    }
+
+    /// <summary>The account an amount is typed for, once both are ones the app can show.</summary>
+    private static Account Typable(AccountBalances balances, long account, DateOnly from, DateOnly to, decimal? amount)
+    {
+        if (to < from) throw new ArgumentException("The period ends before it starts.");
+        if (amount is { } typed && Math.Abs(typed) >= 1_000_000_000_000m) throw new ArgumentException("This amount is too large.");
+        return balances.Accounts.FirstOrDefault(a => a.Id == account) ?? throw new ArgumentException("This account has no operations.");
     }
 
     /// <summary>A period in one currency: only the operations in that currency, nothing converted.</summary>
@@ -589,8 +672,7 @@ public sealed class SummaryService(Database db)
             && DateOnly.TryParse(m.Date, CultureInfo.InvariantCulture, out var day)
             && rates.Convert(s, sc, rc, day) is { } expected && rates.Convert(expected.Amount - r, rc, currency, day) is { } lost
                 ? m with { Lost = lost.Amount } : m)];
-        // Between two places: a transfer inside one account (a file holding two of them) goes nowhere on the drawings.
-        var between = movements.Where(m => m.FromAccount is null || m.FromAccount != m.ToAccount).ToList();
+        var between = Between(movements);
         var fromIso = from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var toIso = to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 

@@ -166,4 +166,19 @@ public sealed class DatabaseMigrationTests : IDisposable
 
         Assert.Equal((80m, new DateOnly(2026, 3, 31), null), (kept.ClosingBalance, kept.PeriodEnd, kept.ClosingDay));
     }
+    [Fact]
+    public void Constructor_Version23_TakesAmountsTypedByHand()
+    {
+        var account = Opened(db => db.AddAccount(new Account { Name = "Current", Currency = "EUR", BankId = db.AddBank(new Bank { Name = "Northwind Bank" }) }));
+        AsEarlierVersion("DROP TABLE typed_cash; DROP TABLE typed_nets; PRAGMA user_version = 23;");
+        var typed = new TypedCash(account, new(2026, 3, 31), new(2026, 3, 31), 80.1234567891m);
+
+        var kept = Opened(db =>
+        {
+            db.SaveTypedCash(typed);
+            return db.TypedCash();
+        });
+
+        Assert.Equal([typed], kept);
+    }
 }

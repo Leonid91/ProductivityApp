@@ -13,7 +13,7 @@ namespace ProductivityApp.Finance.Storage;
 /// </summary>
 public sealed class Database : IDisposable
 {
-    private const int SchemaVersion = 23;
+    private const int SchemaVersion = 24;
     private readonly SqliteConnection _cn;
     private readonly Lock _gate = new();
 
@@ -310,6 +310,17 @@ public sealed class Database : IDisposable
             if (!Query("PRAGMA table_info(statements)", r => r.GetString(1)).Contains("closing_day"))
                 Exec("ALTER TABLE statements ADD COLUMN closing_day TEXT;");
             Exec("PRAGMA user_version = 23;");
+        }
+        if (version < 24)
+        {
+            // The amounts typed by hand in "Transfers over time" (see TypedCash and TypedNet).
+            Exec("""
+                CREATE TABLE IF NOT EXISTS typed_cash (account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                    day TEXT NOT NULL, holds_to TEXT NOT NULL, amount TEXT NOT NULL, PRIMARY KEY (account_id, day));
+                CREATE TABLE IF NOT EXISTS typed_nets (account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                    from_day TEXT NOT NULL, to_day TEXT NOT NULL, currency TEXT NOT NULL, amount TEXT NOT NULL, PRIMARY KEY (account_id, from_day, to_day));
+                PRAGMA user_version = 24;
+                """);
         }
         if (created) SetSetting(Services.RegionSetup.DueSetting, "true");
     }
@@ -659,6 +670,33 @@ public sealed class Database : IDisposable
         UPDATE transactions SET other_account = NULL, other_amount = NULL WHERE other_account = $id;
         DELETE FROM accounts WHERE id = $id;
         """, ("$id", id)));
+
+    // ---------------------------------------------------------------- amounts typed by hand
+
+    public List<TypedCash> TypedCash() => Query("SELECT account_id, day, holds_to, amount FROM typed_cash ORDER BY account_id, day",
+        r => new TypedCash(r.GetInt64(0), D(r.GetString(1)), D(r.GetString(2)), AmountParser.FromStorage(r.GetString(3))));
+
+    /// <summary>Keeps a balance typed by hand; one typed before with the same operations counted is replaced, whatever day it was shown for.</summary>
+    public void SaveTypedCash(TypedCash c) => InTransaction(() =>
+    {
+        Exec("DELETE FROM typed_cash WHERE account_id = $a AND (day = $d OR holds_to = $h)", ("$a", c.AccountId), ("$d", D(c.Day)), ("$h", D(c.HoldsTo)));
+        // Not rounded to the cent: converted back to the currency it was typed in, it reads as typed.
+        Exec("INSERT INTO typed_cash(account_id, day, holds_to, amount) VALUES($a, $d, $h, $m)",
+            ("$a", c.AccountId), ("$d", D(c.Day)), ("$h", D(c.HoldsTo)), ("$m", c.Amount.ToString("0.00########", CultureInfo.InvariantCulture)));
+    });
+
+    public void DeleteTypedCash(long account, DateOnly day) => Exec("DELETE FROM typed_cash WHERE account_id = $a AND day = $d", ("$a", account), ("$d", D(day)));
+
+    public List<TypedNet> TypedNets() => Query("SELECT account_id, from_day, to_day, currency, amount FROM typed_nets ORDER BY account_id, from_day, to_day",
+        r => new TypedNet(r.GetInt64(0), D(r.GetString(1)), D(r.GetString(2)), r.GetString(3), AmountParser.FromStorage(r.GetString(4))));
+
+    public void SaveTypedNet(TypedNet n) => Exec("""
+        INSERT INTO typed_nets(account_id, from_day, to_day, currency, amount) VALUES($a, $f, $t, $c, $m)
+        ON CONFLICT(account_id, from_day, to_day) DO UPDATE SET currency = excluded.currency, amount = excluded.amount
+        """, ("$a", n.AccountId), ("$f", D(n.From)), ("$t", D(n.To)), ("$c", n.Currency), ("$m", M(n.Amount)));
+
+    public void DeleteTypedNet(long account, DateOnly from, DateOnly to) =>
+        Exec("DELETE FROM typed_nets WHERE account_id = $a AND from_day = $f AND to_day = $t", ("$a", account), ("$f", D(from)), ("$t", D(to)));
 
     // ---------------------------------------------------------------- tags
 

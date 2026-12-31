@@ -1,6 +1,7 @@
 // End-to-end check of the balance of each account in "Transfers over time", off-screen: after "Net moved", the balance at the
 // start of the period and at its end, for a Canadian bank and a French one with a deferred debit card. One account's file gives
-// no balance: it is counted from 0, and pointing at its amounts says so.
+// no balance: it is counted from 0, and pointing at its amounts says so. The amounts are typed again in place, asked first or
+// not as Settings say.
 //
 //   node tests/Finance.EndToEndTests/balances.mjs <ProductivityApp.exe> <output folder>
 import { mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
@@ -84,6 +85,27 @@ const pointAt = async (period, account, key) => {
   await sleep(700)
   return p.eval(`document.querySelector('[role=tooltip]')?.textContent ?? ''`)
 }
+/** Opens an amount of an account with the mouse, types over it and presses a key. */
+const press = async (key, code) => { for (const type of ['keyDown', 'keyUp']) await p.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, ...(key === 'Enter' && type === 'keyDown' && { text: '\r' }) }) }
+const retype = async (scope, account, key, text, last = ['Enter', 13]) => {
+  const at = await p.eval(`(() => {
+    const c = ${scope}
+    const i = [...c.querySelectorAll('[data-timeline-lane]')].findIndex((e) => e.dataset.timelineLane === '${account}')
+    const r = c.querySelectorAll('[data-timeline-${key}]')[i].getBoundingClientRect()
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+  })()`)
+  for (const type of ['mousePressed', 'mouseReleased']) await p.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 })
+  await p.waitFor(`document.querySelector('[data-timeline-input="${key}"]') === document.activeElement`, 5000, 'the field')
+  const box = await p.eval(`(() => { const r = document.activeElement.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })()`)
+  await p.send('Input.insertText', { text })
+  if (text === '') await press('Delete', 46)
+  if (last) await press(...last)
+  await sleep(1200)
+  return Math.abs(box.x - at.x) < 3 && Math.abs(box.y - at.y) < 3
+}
+const card = (period) => `document.querySelectorAll('section')[${period}].querySelector('[data-transfer-timeline]')`
+const asked = () => p.eval(`[...document.querySelectorAll('[role=dialog]')].map((d) => d.innerText.replace(/\\s+/g, ' ')).filter((s) => s.includes('Revert')).join()`)
+const total = () => p.eval(`document.querySelector('[data-money-held-total]').textContent.replace(/[^0-9.-]/g, '')`)
 const show = async (period) => {
   await p.waitFor(`document.querySelectorAll('section')[${period}]?.querySelector('[data-transfer-timeline] svg') != null`, 20000, 'the diagram')
   await p.eval(`document.querySelectorAll('section')[${period}].querySelector('[data-transfer-timeline]').scrollIntoView({ block: 'center' })`)
@@ -143,6 +165,90 @@ try {
   const year = await columns(0)
   check('the year ends with the same balances', year.Chequing?.endsWith(' 1400.00') && year.Savings?.endsWith(' 330.00'), JSON.stringify(year))
   await shot('4-year.png')
+
+  // Typed by hand, without being asked (as it is at first).
+  await p.click('[aria-label="Light mode"]')
+  await p.clickText('Month', { selector: 'button' })
+  await sleep(1500)
+  await show(1)
+  const held = await total()
+  const over = await retype(card(1), 'Savings', 'end', '500', null)
+  await shot('5-typing.png')
+  await press('Enter', 13)
+  await sleep(1200)
+  const typed = await columns(1), after = await columns(0)
+  check('End cash typed: kept without a question, the field over its amount', over && (await asked()) === '' && typed.Savings === '+300.00 200.00 500.00', JSON.stringify({ over, typed }))
+  check('the next month starts from it, and so does the Total', after.Savings === '+30.00 500.00 530.00' && Number(await total()) === Number(held) + 200, `${after.Savings}, ${held} then ${await total()}`)
+  await show(1)
+  check('pointed at, it says it was typed by hand', (await pointAt(1, 'Savings', 'end')) === 'Typed by hand' && (await pointAt(1, 'Savings', 'start')) === '')
+  await retype(card(1), 'Savings', 'end', '900', ['Escape', 27])
+  check('Escape leaves it as it was', (await columns(1)).Savings === '+300.00 200.00 500.00')
+  await retype(card(1), 'Savings', 'end', 'abc')
+  check('not an amount: the field stays open, in red', await p.eval(`document.querySelector('[data-timeline-input]')?.getAttribute('aria-invalid') === 'true'`))
+  await press('Escape', 27)
+  await retype(card(1), 'Savings', 'net', '-50')
+  check('Net moved typed: nothing else of the account moves', (await columns(1)).Savings === '-50.00 200.00 500.00', (await columns(1)).Savings)
+
+  // Asked first, once Settings say so.
+  await view('Settings')
+  const toggle = '[aria-label="Ask before changing Net moved, Start cash or End cash"]'
+  check('the setting is there, off at first', await p.eval(`document.querySelector('${toggle}')?.checked === false`))
+  await p.eval(`document.querySelector('${toggle}').scrollIntoView({ block: 'center' })`)
+  await p.click(toggle)
+  await sleep(600)
+  await shot('6-setting.png')
+  await view('Analytics')
+  await p.clickText('Transfers', { selector: '[data-analytics-view] button' })
+  await show(1)
+  await retype(card(1), 'Chequing', 'start', '1,000.00')
+  const question = await asked()
+  await shot('7-question.png')
+  check('the question names the account, the amount before and after', /Change Start cash of Chequing\? .*1,230\.00 → .*1,000\.00.*Revert Confirm/i.test(question), question)
+  await p.clickText('Revert', { selector: '[role=dialog] button' })
+  await sleep(800)
+  check('Revert leaves it as it was', (await columns(1)).Chequing === '-300.00 1230.00 1430.00', (await columns(1)).Chequing)
+  await retype(card(1), 'Chequing', 'start', '1,000.00')
+  await p.clickText('Confirm', { selector: '[role=dialog] button' })
+  await sleep(1200)
+  check('Confirm keeps it', (await columns(1)).Chequing === '-300.00 1000.00 1430.00', (await columns(1)).Chequing)
+  await retype(card(1), 'Chequing', 'net', '-310', ['Tab', 9])
+  check('leaving the field asks too', /Change Net moved of Chequing/.test(await asked()), await asked())
+  await p.clickText('Confirm', { selector: '[role=dialog] button' })
+  await sleep(1200)
+  await reload()
+  await view('Analytics')
+  await p.clickText('Transfers', { selector: '[data-analytics-view] button' })
+  await show(1)
+  const kept = await columns(1)
+  check('still there after the app is opened again', kept.Chequing === '-310.00 1000.00 1430.00' && kept.Savings === '-50.00 200.00 500.00', JSON.stringify(kept))
+  await p.clickText('Year', { selector: 'button' })
+  await sleep(1500)
+  await show(0)
+  await shot('8-year.png')
+  await p.clickText('All time', { selector: 'button' })
+  await sleep(1500)
+  await show(0)
+  const all = await columns(0)
+  check('a longer period counts what was typed for the month', all.Chequing?.startsWith('-340.00 ') && all.Savings?.startsWith('-20.00 '), JSON.stringify(all))
+  await p.clickText('Month', { selector: 'button' })
+  await sleep(1500)
+  await show(1)
+
+  // On the whole screen, which stays open; an empty field goes back to the amount of the files.
+  await p.eval(`${card(1)}.querySelector('[data-timeline-whole]').click()`)
+  await p.waitFor(`document.querySelector('[data-timeline-dialog] [data-timeline-end]') !== null`, 8000, 'the whole screen')
+  await sleep(700)
+  const whole = `document.querySelector('[data-timeline-dialog]')`
+  await retype(whole, 'Chequing', 'net', '')
+  const back = await asked()
+  await p.clickText('Confirm', { selector: '[role=dialog] button' })
+  await sleep(1200)
+  check('whole screen: an empty field goes back to the amount of the files, the view staying open', /goes back to the amount from your files/.test(back) && (await columns(1)).Chequing === '-300.00 1000.00 1430.00' && await p.eval(`${whole} !== null`), back)
+  await p.click('[data-timeline-dialog] [aria-label="Close"]')
+  await sleep(800)
+  await p.click('[aria-label="Hide amounts"]').catch(() => {})
+  await sleep(600)
+  check('hidden amounts cannot be opened', await p.eval(`${card(1)}.querySelector('.p-cash-edit') === null`))
   check('no error in the page', p.consoleErrors.length === 0, p.consoleErrors.slice(0, 3).join(' | '))
 } catch (e) {
   check('the check ran to its end', false, e.message)
