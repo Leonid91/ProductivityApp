@@ -1,6 +1,6 @@
-// End-to-end check of the balance of a period, off-screen: the balance at its start, an arrow with what it changed by, and the
-// balance at its end, right after the boxes of the totals, for a Canadian bank and a French one with a deferred debit card.
-// One account's file gives no balance: it is counted from 0, and named.
+// End-to-end check of the balance of each account in "Transfers over time", off-screen: after "Net moved", the balance at the
+// start of the period and at its end, for a Canadian bank and a French one with a deferred debit card. One account's file gives
+// no balance: it is counted from 0, and named.
 //
 //   node tests/Finance.EndToEndTests/balances.mjs <ProductivityApp.exe> <output folder>
 import { mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
@@ -18,14 +18,14 @@ const check = (name, ok, detail = '') => { checks.push(!!ok); console.log(`${ok 
 const now = new Date()
 const day = (months, d) => new Date(Date.UTC(now.getFullYear(), now.getMonth() + months, d)).toISOString().slice(0, 10)
 const files = {
-  // 1,230.00 before last month, +200.00 in it, 1,430.00 after it, -30.00 this month.
-  'chequing.csv': ['Date,Description,Amount,Balance', `${day(-1, 5)},Payroll Example,500.00,1730.00`, `${day(-1, 20)},Bookshop,-300.00,1430.00`, `${day(0, 1)},Bakery,-30.00,1400.00`],
+  // 1,230.00 before last month, 1,430.00 after it, 1,400.00 after this month.
+  'chequing.csv': ['Date,Description,Amount,Balance', `${day(-1, 5)},Payroll Example,500.00,1730.00`, `${day(-1, 20)},Transfer to savings,-300.00,1430.00`, `${day(0, 1)},Transfer to savings,-30.00,1400.00`],
+  'savings.csv': ['Date,Description,Amount', `${day(-1, 20)},Transfer from chequing,300.00`, `${day(0, 1)},Transfer from chequing,30.00`],
   // The balance of the day the file was made, above the operations; the purchases are paid by the debit of this month.
   'courant.csv': [`Solde au ${day(0, 1)} : 960,00 EUR`, 'Libelle simplifie;Type operation;Categorie;Sous categorie;Debit;Credit;Date operation;Date de valeur',
     `DEBIT DIFFERE N° ...1111;Carte bancaire;Transaction exclue;Transaction exclue;-40.00;;${day(0, 1)};${day(0, 1)}`,
     `CB PHARMACIE DU LAC;Carte bancaire;Sante;Sante;-40.00;;${day(-1, 12)};${day(0, 1)}`,
-    `OPERATEUR MOBILE;Prelevement;Logement;Logement;-20.00;;${day(-1, 10)};${day(-1, 10)}`],
-  'livret.csv': ['Date;Libelle;Montant', `${day(-1, 15)};VERSEMENT EXEMPLE;75.00`],
+    `VIREMENT INTERNE VERS LIVRET;Virement;Virement interne;Virement interne;-20.00;;${day(-1, 10)};${day(-1, 10)}`],
 }
 for (const [name, lines] of Object.entries(files)) writeFileSync(join(out, name), lines.join('\n'))
 
@@ -53,16 +53,28 @@ const drop = async (name, account) => {
   await p.waitFor(`document.querySelector('[data-draft="${name}"]') === null`, 15000, 'imported')
   return said
 }
-/** The balance shown in a part of a period (the n-th period, "all" or a bank): start, change, end, what is missing, and what is drawn just before it. */
-const held = (period, part) => p.eval(`(() => {
-  const block = [...document.querySelectorAll('section')[${period}].querySelectorAll('[data-part-block]')].find((b) => b.querySelector('[data-part-name]').textContent === ${JSON.stringify(part)})
-  const e = block?.querySelector('[data-held]')
-  if (!e) return null
-  const amount = (s) => e.querySelector(s).textContent.replace('−', '-').replace(/[^0-9.+-]/g, '')
-  return { start: amount('[data-held-side=start]'), change: amount('[data-held-change]'), end: amount('[data-held-side=end]'), unknown: e.querySelector('[data-held-unknown]')?.textContent ?? '',
-    after: e.previousElementSibling?.dataset.stat, last: e.nextElementSibling === null, wide: Math.round(e.getBoundingClientRect().width) === Math.round(e.parentElement.getBoundingClientRect().width) }
+/** The columns of the diagram of the n-th period shown: for each account, what it gained or gave, its balance at the start and at the end. */
+const columns = (period) => p.eval(`(() => {
+  const c = document.querySelectorAll('section')[${period}].querySelector('[data-transfer-timeline]')
+  const names = [...c.querySelectorAll('[data-timeline-lane]')].map((e) => e.dataset.timelineLane).filter((n) => n !== 'outside')
+  const texts = (key) => [...c.querySelectorAll('[data-timeline-' + key + ']')].map((e) => e.textContent.replace('−', '-').replace(/[^0-9.+-]/g, ''))
+  const [net, start, end] = [texts('net'), texts('start'), texts('end')]
+  return Object.fromEntries(names.map((n, i) => [n, [net[i], start[i], end[i]].join(' ')]))
 })()`)
-const is = (h, start, change, end) => h && h.start === start && h.change === change && h.end === end
+/** The heads of the columns from left to right, and whether every amount is inside its box, no box over another. */
+const drawn = (period) => p.eval(`(() => {
+  const c = document.querySelectorAll('section')[${period}].querySelector('[data-transfer-timeline]')
+  const cells = [...c.querySelectorAll('[data-timeline-net], [data-timeline-start], [data-timeline-end]')].map((e) => [e.getBoundingClientRect(), e.previousElementSibling.getBoundingClientRect()])
+  const heads = [...c.querySelectorAll('text')].filter((e) => ['Net moved', 'Start cash', 'End cash'].includes(e.textContent)).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((e) => e.textContent)
+  const card = c.getBoundingClientRect()
+  return { heads: heads.join(', '), inside: cells.every(([t, b]) => t.left >= b.left && t.right <= b.right && b.right <= card.right),
+    apart: cells.every(([, a], i) => cells.every(([, b], j) => i === j || a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)) }
+})()`)
+const show = async (period) => {
+  await p.waitFor(`document.querySelectorAll('section')[${period}]?.querySelector('[data-transfer-timeline] svg') != null`, 20000, 'the diagram')
+  await p.eval(`document.querySelectorAll('section')[${period}].querySelector('[data-transfer-timeline]').scrollIntoView({ block: 'center' })`)
+  await sleep(900)
+}
 
 try {
   await setUp(p)
@@ -70,50 +82,48 @@ try {
   await p.engine('banks.save', { bank: { id: 0, name: "Caisse d'Epargne", country: 'France', system: 'france', currency: 'CAD' } })
   const france = (await p.engine('banks.list')).find((b) => b.country === 'France')
   await p.engine('accounts.add', { bankId: canada.id, name: 'Chequing', currency: 'CAD', kind: 'bank' })
+  await p.engine('accounts.add', { bankId: canada.id, name: 'Savings', currency: 'CAD', kind: 'savings' })
   await p.engine('accounts.add', { bankId: france.id, name: 'Current', currency: 'CAD', kind: 'bank' })
-  await p.engine('accounts.add', { bankId: france.id, name: 'Livret', currency: 'CAD', kind: 'savings' })
   await reload()
   await view('Import')
   await drop('chequing.csv', 'Chequing')
+  const none = await drop('savings.csv', 'Savings')
+  check('import: a file without a balance says the account is counted from 0', /no balance.*counted from 0/.test(none), none)
   const one = await drop('courant.csv', 'Current')
   check('import: the only balance of the file is said', /prints one balance, \S*960[.,]00/.test(one), one)
-  const none = await drop('livret.csv', 'Livret')
-  check('import: a file without a balance says the account is counted from 0', /no balance.*counted from 0/.test(none), none)
   await reload()
 
   await view('Statements')
-  await p.waitFor(`document.querySelectorAll('section [data-held]').length >= 2`, 20000, 'the balances')
-  await p.click('[data-fold-everything]')
-  await sleep(1500)
-  const month = { all: await held(1, 'All banks'), canada: await held(1, canada.name), france: await held(1, france.name) }
-  check('Canadian bank: 1,230.00, +200.00, 1,430.00', is(month.canada, '1230.00', '+200.00', '1430.00') && month.canada.unknown === '', JSON.stringify(month.canada))
-  check('French bank: the purchase waits for its debit', is(month.france, '1020.00', '+55.00', '1075.00'), JSON.stringify(month.france))
-  check('French bank: the account without a balance is named', /counted from 0: Livret$/.test(month.france?.unknown), month.france?.unknown)
-  check('all banks: both together', is(month.all, '2250.00', '+255.00', '2505.00'), JSON.stringify(month.all))
-  check('it comes right after the last box, as wide as the boxes', Object.values(month).every((h) => h.after === 'Expenses / earnings' && h.last && h.wide))
-  check('a deferred card: after its box too', await p.eval(`document.querySelectorAll('section')[1].querySelector('.p-deferred').compareDocumentPosition(document.querySelectorAll('section')[1].querySelector('[data-held]')) === 4`))
-  const next = await held(0, 'All banks')
-  check('this month starts from what last month ended with', is(next, '2505.00', '-70.00', '2435.00'), JSON.stringify(next))
-  const total = await p.eval(`document.querySelector('[data-money-held-total]').textContent.replace(/[^0-9.-]/g, '')`)
-  check('it ends with the total of the window', total === next.end, total)
-  await p.eval(`document.querySelectorAll('section')[1].scrollIntoView({ block: 'start' })`)
-  await sleep(900)
-  await shot('1-month.png')
-  await p.eval(`[...document.querySelectorAll('section')[1].querySelectorAll('[data-part-block]')].at(-1).scrollIntoView({ block: 'start' })`)
-  await sleep(900)
-  await shot('2-bank.png')
-  await p.click('[aria-label="Dark mode"]')
-  await sleep(900)
-  await shot('3-dark.png')
+  check('statements: no balance under the boxes of the totals', await p.eval(`document.querySelector('[data-totals]') !== null && !document.querySelector('main').textContent.includes('counted from 0')`))
   await view('Analytics')
+  await p.clickText('Transfers', { selector: '[data-analytics-view] button' })
+  await show(1)
+  const last = await columns(1)
+  check('last month, Canadian bank: -300.00, from 1,230.00 to 1,430.00', last.Chequing === '-300.00 1230.00 1430.00', JSON.stringify(last))
+  check('last month, French bank: the purchase waits for its debit', last.Current === '-20.00 1020.00 1000.00', last.Current)
+  check('last month, no balance in the file: counted from 0', last.Savings === '+300.00 0.00 300.00', last.Savings)
+  const look = await drawn(1)
+  check('Start cash then End cash after Net moved, each amount in its box', look.heads === 'Net moved, Start cash, End cash' && look.inside && look.apart, JSON.stringify(look))
+  const said = await p.eval(`document.querySelectorAll('section')[1].querySelector('[data-timeline-unknown]')?.textContent`)
+  check('the account without a balance is named', said === 'Balance not in the files, counted from 0: Savings', said)
+  await shot('1-month.png')
+  await show(0)
+  const now_ = await columns(0)
+  check('this month starts from what last month ended with', now_.Chequing === '-30.00 1430.00 1400.00' && now_.Savings === '+30.00 300.00 330.00', JSON.stringify(now_))
+  await p.click('[aria-label="Dark mode"]')
+  await show(1)
+  await shot('2-dark.png')
+  await p.click('section:nth-of-type(2) [data-timeline-whole], section [data-timeline-whole]')
+  await p.waitFor(`document.querySelector('[data-timeline-dialog] [data-timeline-end]') !== null`, 8000, 'the whole screen')
+  await sleep(700)
+  await shot('3-whole-screen.png')
+  await p.click('[data-timeline-dialog] [aria-label="Close"]')
+  await p.waitFor(`document.querySelector('[data-timeline-dialog]') === null`, 8000, 'closed')
+  await p.clickText('Year', { selector: 'button' })
   await sleep(1500)
-  check('analytics: with the totals of each part, like the other boxes', await p.eval(`document.querySelectorAll('[data-totals]').length === document.querySelectorAll('[data-totals] [data-held]').length`))
-  await view('Statements')
-  await p.clickText('Year', { selector: 'button', partial: false })
-  await p.waitFor(`document.querySelector('section [data-held]') !== null`, 20000, 'the year')
-  await sleep(1500)
-  const years = await p.eval(`[...document.querySelectorAll('section')].map((s) => s.querySelector('[data-held-side=end]')?.textContent.replace(/[^0-9.-]/g, ''))`)
-  check('the year ends with the same balance', years[0] === '2435.00', years.join(' '))
+  await show(0)
+  const year = await columns(0)
+  check('the year ends with the same balances', year.Chequing?.endsWith(' 1400.00') && year.Savings?.endsWith(' 330.00'), JSON.stringify(year))
   await shot('4-year.png')
   check('no error in the page', p.consoleErrors.length === 0, p.consoleErrors.slice(0, 3).join(' | '))
 } catch (e) {

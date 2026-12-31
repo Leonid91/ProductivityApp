@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace ProductivityApp.Finance.Services;
 
@@ -18,7 +19,18 @@ public sealed record TimelineLane(string Id, string Name, string Type, string? B
     public decimal Start { get; init; }
 
     public List<decimal> Levels { get; init; } = [];
+
+    /// <summary>The balance of the account over the period; null for the outside.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public TimelineCash? Cash { get; init; }
+
+    /// <summary>The account of the line; null for the outside.</summary>
+    [JsonIgnore] public long? Account => Id.StartsWith('a') && long.TryParse(Id.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
 }
+
+/// <summary>The balance of an account before the first day of a period and after its last one, everything counted, not only its transfers.</summary>
+/// <param name="Currency">The display currency, or that of the account without an exchange rate.</param>
+/// <param name="Known">Whether a file gives a balance of the account; without one it is counted from zero.</param>
+public sealed record TimelineCash(decimal Start, decimal End, string Currency, bool Known);
 
 /// <summary>A bank: the lines of its accounts, one after the other, from <see cref="First"/>.</summary>
 public sealed record TimelineBank(string Name, int First, int Count);
@@ -30,11 +42,11 @@ public sealed record TimelineBank(string Name, int First, int Count);
 /// both amounts of a single international transfer, each in its own currency.
 /// </summary>
 public sealed record TimelineEvent(int Slot, string Date, int From, int To, decimal Amount, int Count, string Kind,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] decimal? Lost = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] decimal? Sent = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? SentCurrency = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] decimal? Received = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? ReceivedCurrency = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? Lost = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? Sent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SentCurrency = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? Received = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReceivedCurrency = null);
 
 /// <summary>
 /// The transfers of a period over time: one line per account, the accounts of a bank together, the outside last; time
@@ -46,6 +58,9 @@ public sealed record TransferTimeline(string Unit, List<string> Slots, List<Time
     int Count, decimal Inside, decimal Between, decimal SentOutside, decimal ReceivedOutside, decimal? Lost)
 {
     public const string OutsideId = "__outside";
+
+    /// <summary>The accounts whose balance is in no file.</summary>
+    public IReadOnlyList<string> CountedFromZero => [.. Lanes.Where(l => l.Cash is { Known: false }).Select(l => l.Title ?? l.Name)];
 
     public static readonly TransferTimeline Empty = new("day", [], [], [], [], 0, 0, 0, 0, 0, null);
 

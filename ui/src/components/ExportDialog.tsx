@@ -124,7 +124,7 @@ export function ExportDialog({ open, onClose, from, to, granularity, currency, t
       {/* The transfers over time drawn out of sight, on white, for the PDF. */}
       {open && parts.transfers && timeline.lanes.length > 0 && (
         <ThemeProvider theme={paper}>
-          <Box ref={drawing} aria-hidden sx={{ position: 'fixed', left: -20000, top: 0, width: 1000, pointerEvents: 'none' }}>
+          <Box ref={drawing} aria-hidden sx={{ position: 'fixed', left: -20000, top: 0, width: 1080, pointerEvents: 'none' }}>
             <TransferTimelineChart timeline={timeline} currency={timelineCurrency} fit />
           </Box>
         </ThemeProvider>

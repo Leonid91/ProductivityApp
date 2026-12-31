@@ -37,19 +37,6 @@ public sealed record PeriodBalance(string From, string To, string Title, decimal
 /// </summary>
 public sealed record DeferredSpending(List<Slice> ByCategory, List<Slice> ByTopCategory, List<Slice> ByBrand, List<Slice> RecurringPie, List<Slice> TagPie);
 
-/// <summary>An account the balance of a period does not hold exactly.</summary>
-/// <param name="NoRate">No exchange rate converts it: it is left out. Otherwise no file gives its balance: it is counted from zero.</param>
-public sealed record UnknownBalance(string Account, bool NoRate);
-
-/// <summary>
-/// The money on the accounts at the start of a period and at its end, in the display currency, as the bank has it: every
-/// operation counts on the day the account moves, transfers too. Purchases of a deferred debit card count in its debit.
-/// </summary>
-/// <param name="From">The first day: <paramref name="Start"/> is the balance before its operations.</param>
-/// <param name="To">The last day, today at the latest: <paramref name="End"/> is the balance after its operations.</param>
-/// <param name="Unknown">The accounts whose balance is in no file, or in a currency without a rate.</param>
-public sealed record BalanceChange(string From, string To, decimal Start, decimal End, decimal Change, List<UnknownBalance> Unknown);
-
 public sealed record PeriodSummary
 {
     public required string From { get; init; }
@@ -65,8 +52,6 @@ public sealed record PeriodSummary
     /// card's debit of the following month counts.
     /// </summary>
     public decimal DeferredExpenses { get; init; }
-    /// <summary>The balance of the accounts from the start of the period to its end (null for a summary in one currency, or without accounts).</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public BalanceChange? Held { get; init; }
     /// <summary>The charts of <see cref="DeferredExpenses"/>; null without any purchase of a deferred debit card.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public DeferredSpending? Deferred { get; init; }
     /// <summary>Money moved between own accounts, left out of expenses and earnings.</summary>
@@ -302,38 +287,30 @@ public sealed class SummaryService(Database db)
         }
     }
 
-    /// <summary>The balance of some accounts from the start of a period to its end (see <see cref="BalanceChange"/>).</summary>
-    private static BalanceChange? HeldOver(AccountBalances balances, Func<long, bool> mine, DateOnly from, DateOnly to, string currency, ExchangeRates rates, RateSource source)
+    /// <summary>
+    /// The timeline with the balance of each account before the first day of the period and after its last one (today at the
+    /// latest), as the bank has it: every operation counts, on the day the account moves; purchases of a deferred debit card
+    /// count in its debit. Each balance is at the rate of its day: a period starts with what the one before it ended with.
+    /// (Before the first rate known: at that of the period's end. Without any: in the currency of the account.)
+    /// </summary>
+    private TransferTimeline WithCash(TransferTimeline timeline, DateOnly from, DateOnly to, string currency, ExchangeRates rates, RateSource source)
     {
-        var accounts = balances.Accounts.Where(a => mine(a.Id)).ToList();
-        if (accounts.Count == 0) return null;
+        if (timeline.Lanes.Count == 0) return timeline;
+        var balances = Balances();
+        var accounts = balances.Accounts.ToDictionary(a => a.Id);
         var today = DateOnly.FromDateTime(DateTime.Today);
-        var unknown = new List<UnknownBalance>();
-        decimal start = 0, end = 0;
-        // Each balance at the rate of its day: a period starts from what the one before it ended with. (A start before the first
-        // rate known: at that of the period's end.)
-        decimal? In(Account a, DateOnly day) => balances.At(a.Id, day) is var amount && amount == 0 ? 0
-            : (rates.Convert(source, amount, a.Currency, currency, day < today ? day : today) ?? rates.Convert(source, amount, a.Currency, currency, to < today ? to : today)) is { } c
-                ? Math.Round(c.Amount, 2, MidpointRounding.AwayFromZero) : null;
-        foreach (var a in accounts)
+        var last = to < today ? to : today;
+        TimelineCash? CashOf(TimelineLane lane)
         {
-            // Nothing of it is known yet at the end of the period.
-            if (!balances.Known(a.Id) && balances.Covered(a.Id).First > to) continue;
-            if (In(a, from.AddDays(-1)) is not { } before || In(a, to) is not { } after) { unknown.Add(new UnknownBalance(a.Name, true)); continue; }
-            if (!balances.Known(a.Id)) unknown.Add(new UnknownBalance(a.Name, false));
-            start += before;
-            end += after;
+            if (lane.Account is not { } id || !accounts.TryGetValue(id, out var a)) return null;
+            var (start, end) = (balances.At(id, from.AddDays(-1)), balances.At(id, to));
+            decimal? In(decimal amount, DateOnly day) => amount == 0 ? 0
+                : (rates.Convert(source, amount, a.Currency, currency, day < last ? day : last) ?? rates.Convert(source, amount, a.Currency, currency, last)) is { } c
+                    ? Math.Round(c.Amount, 2, MidpointRounding.AwayFromZero) : null;
+            return In(start, from.AddDays(-1)) is { } before && In(end, to) is { } after
+                ? new TimelineCash(before, after, currency, balances.Known(id)) : new TimelineCash(start, end, a.Currency, balances.Known(id));
         }
-        // A card payment the other account cannot show yet counts as moved there already, as in the total of the window.
-        foreach (var p in balances.LoosePayments.Where(p => p.Others.Count > 0 && mine(p.Others[0]) && p.Operation.Date <= to))
-        {
-            var moved = Math.Round(rates.Convert(source, Math.Abs(p.Operation.Amount), p.Operation.Currency, currency, p.Operation.Date)?.Amount ?? 0, 2, MidpointRounding.AwayFromZero);
-            if (p.Card) moved = -moved;
-            end += moved;
-            if (p.Operation.Date < from) start += moved;
-        }
-        return new BalanceChange(from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            (to > today && today >= from ? today : to).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), start, end, end - start, unknown);
+        return timeline with { Lanes = [.. timeline.Lanes.Select(l => l with { Cash = CashOf(l) })] };
     }
 
     /// <summary>A period in one currency: only the operations in that currency, nothing converted.</summary>
@@ -408,7 +385,6 @@ public sealed class SummaryService(Database db)
 
         // The source of the rates is read once for the whole period.
         var source = rates.Source;
-        var balances = Balances();
         var parts = new List<BankPart>();
         var lines = new List<ConversionLine>();
         var everything = new List<Transaction>();
@@ -423,10 +399,7 @@ public sealed class SummaryService(Database db)
             lines.AddRange(globalLines);
             var left = txs.Where(t => t.Currency != global && !toGlobal.ContainsKey(t.Id)).ToList();
             parts.Add(new BankPart(group.Key is { } k ? k.ToString(CultureInfo.InvariantCulture) : "other", name, global, bank?.Currency ?? global, bank?.System,
-                Build(converted, from, to, g, global, toGlobal, accounts, unconverted: left, diagram: false, rates: rates, bankNames: bankNames) with
-                {
-                    Held = HeldOver(balances, a => BankOf(a) == group.Key, from, to, global, rates, source),
-                }));
+                Build(converted, from, to, g, global, toGlobal, accounts, unconverted: left, diagram: false, rates: rates, bankNames: bankNames)));
             everything.AddRange(converted);
             foreach (var (txId, c) in toGlobal) everyConversion[txId] = c;
         }
@@ -442,7 +415,7 @@ public sealed class SummaryService(Database db)
             Granularity = g,
             Currency = global,
             Banks = parts,
-            Global = globalSummary with { Held = HeldOver(balances, _ => true, from, to, global, rates, source) },
+            Global = globalSummary with { Timeline = WithCash(globalSummary.Timeline, from, to, global, rates, source) },
             Conversion = new Conversion(global, status.Source, status.Base, status.Url, status.UpdatedAt, status.Latest, lines),
             Unconverted = [.. all.Where(t => t.Currency != global && !everyConversion.ContainsKey(t.Id)).Select(t => t.Id)],
             BusinessDays = holidays?.BusinessDays(from, to),

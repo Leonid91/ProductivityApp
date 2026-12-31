@@ -2207,3 +2207,24 @@ real app with `tools/e2e/perf.mjs`.
 - End-to-end: 280/280 (WebView2). Balance of a period 13/13 (balances.mjs, new). Deferred expenses 14/14. Transfers 18/18.
   Possible duplicates 16/16.
 - Not run on a real Mac or Linux computer.
+
+## December 31st, 2026 - Start and end cash of each account in Transfers over time - Commit 78
+
+### Added
+- Transfers over time: two columns after "Net moved", "Start cash" and "End cash": the balance of each account before the
+  first day of the period and after its last one (today at the latest), everything counted, not only the transfers. Also in
+  the whole-screen view and in the PDF report.
+- An account whose files give no balance is counted from 0: its two amounts are in amber, and it is named under the diagram.
+- An account without an exchange rate has its balances in its own currency.
+
+### Removed
+- The balance of the period under the boxes of the totals (Commit 77), in Statements, Analytics and the PDF report. The
+  reading of the balances in the files stays: the new columns and the Total of the window use it.
+
+### Checked
+- Real North American accounts: 840 balances at the start and at the end of a period, account by account, equal to the cent
+  to sums made apart from the app.
+- Unit 5922/5922. Integration 1592/1594, 2 skipped. Page 67/67. 0 compiler warnings.
+- End-to-end: 280/280 (WebView2). Start and end cash 11/11 (balances.mjs). Deferred expenses 14/14. Transfers 18/18.
+  Possible duplicates 16/16.
+- Not run on a real Mac or Linux computer.

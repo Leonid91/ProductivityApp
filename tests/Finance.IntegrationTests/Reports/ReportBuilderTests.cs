@@ -201,11 +201,11 @@ public sealed class ReportBuilderTests : IDisposable
         Assert.Throws<ArgumentException>(() => ReportBuilder.Build(March(), "dd MMMM yyyy", Made, new ReportBuilder.Options(), new ReportBuilder.Parts(false, false, false, false)));
 
     [Fact]
-    public async Task Build_MonthReport_GoesFromTheStartToTheEndAndSaysWhatIsNotInTheFiles()
+    public async Task Build_TransfersOfAccountsWithoutABalance_NamesThem()
     {
-        var text = await TextOf(ReportBuilder.Build(March(), "DD month YYYY", Made));
+        var text = await TextOf(ReportBuilder.Build(March(), "DD month YYYY", Made, new ReportBuilder.Options(), new(Summary: false, Statements: false, Analytics: false, Transfers: true)));
 
-        Assert.Contains("01 March 2026 31 March 2026", text);
-        Assert.Contains("counted from 0", text);
+        Assert.Contains("Balance not in the files, counted from 0", text);
+        Assert.Contains("Chequing, Savings", text);
     }
 }

@@ -159,7 +159,9 @@ export interface FlowDiagram { width: number; height: number; nodes: DiagramNode
 /** A line of the transfers timeline: an account (title: its full name when shortened inside its bank) or the outside, with what came in and went out. */
 export interface TimelineLane { id: string; name: string; type: string; bank: string | null; outside: boolean; in: number; out: number; net: number; title?: string | null
   /** The money transfers put in the line: at the start of the period, then after each step (one per slot). */
-  start: number; levels: number[] }
+  start: number; levels: number[]
+  /** The balance of the account at the start and at the end of the period (none for the outside); known: a file gives it, otherwise counted from 0. */
+  cash?: { start: number; end: number; currency: string; known: boolean } }
 /** A bank of the timeline: the lines of its accounts, from first. */
 export interface TimelineBank { name: string; first: number; count: number }
 /** Money moved from one line to another in one step of time; kind: inside a bank, between two banks, to or from the outside. */
@@ -171,16 +173,12 @@ export interface TimelineEvent {
 export interface TransferTimeline {
   unit: 'day' | 'week' | 'month' | 'year'; slots: string[]; lanes: TimelineLane[]; banks: TimelineBank[]; events: TimelineEvent[]
   count: number; inside: number; between: number; sentOutside: number; receivedOutside: number; lost: number | null
+  /** The accounts whose balance is in no file. */
+  countedFromZero: string[]
 }
 
 export interface Flow { from: string; to: string; amount: number; fromOutside: boolean; toOutside: boolean; count: number }
 
-
-/**
- * The money on the accounts at the start and at the end of a period, as the bank has it, in the display currency.
- * unknown: the accounts no file gives the balance of (counted from 0), or without an exchange rate (left out).
- */
-export interface BalanceChange { from: string; to: string; start: number; end: number; change: number; unknown: { account: string; noRate: boolean }[] }
 
 export interface PeriodSummary {
   from: string
@@ -193,7 +191,6 @@ export interface PeriodSummary {
   balance: number
   /** Bought in the period with a deferred debit card: in none of the other totals. */
   deferredExpenses: number
-  held?: BalanceChange
   /** What they are made of, chart by chart (none without a deferred debit card). */
   deferred?: { byCategory: Slice[]; byTopCategory: Slice[]; byBrand: Slice[]; recurringPie: Slice[]; tagPie: Slice[] }
   transfersOut: number

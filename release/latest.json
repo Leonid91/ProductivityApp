@@ -1,13 +1,13 @@
 {
-  "version": "0.2.9",
+  "version": "0.2.10",
   "files": {
-    "linux-arm64": { "name": "ProductivityApp-0.2.9-linux-arm64.tar.gz", "size": 56107094, "sha256": "f154ff4e6f70a4fc6aac3c61a4b04d466c445a2fb70fad5f2088714a436eec6e" },
-    "linux-arm64-deb": { "name": "productivityapp_0.2.9_arm64.deb", "size": 56125430, "sha256": "6faea796731b52f11975aed6bca12dc80585728aa53adba8b79134ee2dc829fa" },
-    "linux-x64": { "name": "ProductivityApp-0.2.9-linux-x64.tar.gz", "size": 58894207, "sha256": "fc8cf48096f091b7179c0510a9589f218fb602c78621fab13959e210bf6fa67e" },
-    "linux-x64-deb": { "name": "productivityapp_0.2.9_amd64.deb", "size": 58914434, "sha256": "8a035386d16a16befc8a24e6be2d3981aae9c1e4d880c6744ce2a3a019be71cc" },
-    "macos-arm64": { "name": "ProductivityApp-0.2.9-macos-apple-silicon.zip", "size": 58214904, "sha256": "550516c993d4396e7541f7c14ada024fa448d2c941d7dd9a08aa279628e4bee0" },
-    "macos-x64": { "name": "ProductivityApp-0.2.9-macos-intel.zip", "size": 61165291, "sha256": "5a35729a8d28867091933eacba45d274e2bb49497eb91521299e06c3a49d6f8d" },
-    "windows-x64": { "name": "ProductivityApp-0.2.9-windows-x64-setup.exe", "size": 54749165, "sha256": "286465377e6baa61d1cfe2fdc16422c3cab4674ded4ada12dc60acbb517cfcaa" }
+    "linux-arm64": { "name": "ProductivityApp-0.2.10-linux-arm64.tar.gz", "size": 56099436, "sha256": "a4923414d1b5552c13f61f19b1c1ce677f5d2bfa2237a9be814943bbb1257eeb" },
+    "linux-arm64-deb": { "name": "productivityapp_0.2.10_arm64.deb", "size": 56120862, "sha256": "a0a11c5360f039a6bbec4e0d46c35f52d2775af5e452417ca6afef3b24ff5068" },
+    "linux-x64": { "name": "ProductivityApp-0.2.10-linux-x64.tar.gz", "size": 58879283, "sha256": "2a4fb2cee18aff00323c688e81e79f5bca94ac924f450298038a0dc0e763a8c9" },
+    "linux-x64-deb": { "name": "productivityapp_0.2.10_amd64.deb", "size": 58899812, "sha256": "198e7c9e9219cafd5fce553149b9d51fc29405dd30ca1dc7e97d7490d968ceef" },
+    "macos-arm64": { "name": "ProductivityApp-0.2.10-macos-apple-silicon.zip", "size": 58210450, "sha256": "2faf87a68b293ae8c0f4b022e7a6b2984a8bd37d69ce53547f3032f9084ed160" },
+    "macos-x64": { "name": "ProductivityApp-0.2.10-macos-intel.zip", "size": 61158055, "sha256": "47ad058c3952a640a3b11165b0e68a91900679ba48b65c059acb72c22e7d4824" },
+    "windows-x64": { "name": "ProductivityApp-0.2.10-windows-x64-setup.exe", "size": 54746041, "sha256": "512897a4647d692c8d0a3a925abe46ff7e89399a316acd13e48bc021413c781d" }
   },
-  "signature": "8J8qcAu9l9L66Vz9A5IAMoLj8/jO1yVdRBsOwticDtaRupcAlpSu4NVHaZ0j8n3Kc7CJeBh34m2WCrt/Li1vAw=="
+  "signature": "C7Q10x8oILmkT1nFMps58urUvAdW/72qs6LSSB/kd+CobFz4vsGehYIlWQ9cr1jtUkPRpmgreeyvkYWCthtJOQ=="
 }

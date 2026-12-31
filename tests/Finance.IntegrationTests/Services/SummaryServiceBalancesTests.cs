@@ -7,11 +7,10 @@ using Bank = ProductivityApp.Finance.Testing.CaisseEpargneExportGenerator;
 
 namespace ProductivityApp.Finance.IntegrationTests.Services;
 
-/// <summary>The balance of the accounts from the start of a period to its end, whatever the bank, the file and the period.</summary>
+/// <summary>The balance of each account at the start and at the end of a period, beside its transfers, whatever the bank, the file and the period.</summary>
 public sealed class SummaryServiceBalancesTests : IDisposable
 {
-    private const string Chequing = "Date,Description,Amount,Balance\n2026-03-05,Payroll Example,500.00,1500.00\n2026-03-20,Bookshop,-70.00,1430.00\n2026-04-02,Bakery,-30.00,1400.00\n";
-    private const string Card = "Date,Card,Description,Amount\n2026-03-08,1234,Cinema,-25.00\n2026-04-09,1234,Museum,-15.00\n";
+    private const string Chequing = "Date,Description,Amount,Balance\n2026-03-05,Payroll Example,500.00,1500.00\n2026-03-20,Transfer to savings,-70.00,1430.00\n2026-04-02,Transfer to savings,-30.00,1400.00\n";
 
     private readonly TestStore _store = new();
 
@@ -19,67 +18,83 @@ public sealed class SummaryServiceBalancesTests : IDisposable
 
     private static byte[] Csv(string text) => Encoding.UTF8.GetBytes(text);
 
-    private PeriodReport Report(string from, string to, Granularity granularity = Granularity.Range) =>
-        _store.Summaries.Report(DateOnly.Parse(from), DateOnly.Parse(to), granularity, "CAD", new ExchangeRates(_store.Db));
+    /// <summary>The chequing account, and a savings account kept by hand that its transfers go to: no file gives its balance.</summary>
+    private async Task ImportAsync(string currency = "CAD")
+    {
+        await _store.ImportAsync("chequing.csv", Csv(Chequing), currency, accountName: "Chequing");
+        var savings = _store.AddAccount("Savings", currency, AccountKind.Savings);
+        _store.Enter(savings, "2026-03-20", 70m, "From chequing", Categories.Transfers);
+        _store.Enter(savings, "2026-04-02", 30m, "From chequing", Categories.Transfers);
+        TransferMatcher.Link(_store.Db);
+    }
+
+    private TransferTimeline Timeline(string from, string to, Granularity granularity = Granularity.Range) =>
+        _store.Summaries.Report(DateOnly.Parse(from), DateOnly.Parse(to), granularity, "CAD", new ExchangeRates(_store.Db)).Global.Timeline;
+
+    private TimelineCash? Cash(string account, string from, string to, Granularity granularity = Granularity.Range) =>
+        Timeline(from, to, granularity).Lanes.Single(l => l.Name == account).Cash;
 
     [Theory]
-    [InlineData("2026-03-01", "2026-03-31", 1000, 1430, 430)]
-    [InlineData("2026-03-06", "2026-03-19", 1500, 1500, 0)]
-    [InlineData("2026-03-20", "2026-04-02", 1500, 1400, -100)]
-    [InlineData("2026-01-01", "2026-12-30", 1000, 1400, 400)]
-    public async Task Report_AnyPeriod_GivesTheBalanceAtItsStartAndEnd(string from, string to, decimal start, decimal end, decimal change)
+    [InlineData("2026-03-01", "2026-03-31", 1000, 1430)]
+    [InlineData("2026-03-06", "2026-03-20", 1500, 1430)]
+    [InlineData("2026-03-21", "2026-04-02", 1430, 1400)]
+    [InlineData("2026-01-01", "2026-12-30", 1000, 1400)]
+    public async Task Report_AnyPeriod_GivesTheBalanceOfAnAccountAtItsStartAndEnd(string from, string to, decimal start, decimal end)
     {
-        await _store.ImportAsync("chequing.csv", Csv(Chequing));
+        await ImportAsync();
 
-        var held = Report(from, to).Global.Held!;
-
-        Assert.Equal((start, end, change), (held.Start, held.End, held.Change));
-        Assert.Empty(held.Unknown);
+        Assert.Equal(new TimelineCash(start, end, "CAD", true), Cash("Chequing", from, to));
     }
 
     [Fact]
     public async Task Report_AccountWithoutABalance_CountsItFromZeroAndNamesIt()
     {
-        await _store.ImportAsync("chequing.csv", Csv(Chequing), accountName: "Chequing");
-        await _store.ImportAsync("card.csv", Csv(Card), kind: AccountKind.CreditCard, accountName: "Card");
+        await ImportAsync();
 
-        var held = Report("2026-03-01", "2026-03-31", Granularity.Month).Global.Held!;
-
-        Assert.Equal((1000m, 1405m), (held.Start, held.End));
-        Assert.Equal(new UnknownBalance("Card", false), Assert.Single(held.Unknown));
-    }
-
-    [Fact]
-    public async Task Report_SeveralBanks_GivesEachItsOwnAndAllOfThemTogether()
-    {
-        var other = _store.AddBank("Northwind Bank");
-        await _store.ImportAsync("chequing.csv", Csv(Chequing));
-        await _store.ImportAtAsync(other, "other.csv", Csv("Date,Description,Amount,Balance\n2026-03-10,Rent received,80.00,280.00\n2026-03-12,Bus,-5.00,275.00\n"));
-
-        var report = Report("2026-03-01", "2026-03-31", Granularity.Month);
-
-        Assert.Equal([(1000m, 1430m), (200m, 275m)], report.Banks.Select(b => (b.Summary.Held!.Start, b.Summary.Held.End)));
-        Assert.Equal((1200m, 1705m), (report.Global.Held!.Start, report.Global.Held.End));
+        Assert.Equal(new TimelineCash(70m, 100m, "CAD", false), Cash("Savings", "2026-04-01", "2026-04-30", Granularity.Month));
+        Assert.Equal(["Savings"], Timeline("2026-04-01", "2026-04-30").CountedFromZero);
     }
 
     [Fact]
     public async Task Report_NextPeriod_StartsFromWhatTheOneBeforeEndedWith()
     {
-        await _store.ImportAsync("chequing.csv", Csv(Chequing));
+        await ImportAsync();
 
-        Assert.Equal(Report("2026-03-01", "2026-03-31", Granularity.Month).Global.Held!.End, Report("2026-04-01", "2026-04-30", Granularity.Month).Global.Held!.Start);
+        Assert.Equal(Cash("Chequing", "2026-03-01", "2026-03-31", Granularity.Month)!.End, Cash("Chequing", "2026-04-01", "2026-04-30", Granularity.Month)!.Start);
     }
 
     [Fact]
-    public async Task Report_UpToToday_EndsWithTheTotalOfTheWindow()
+    public async Task Report_MoneySentOutside_GivesTheOutsideNoBalance()
     {
-        await _store.ImportAsync("chequing.csv", Csv(Chequing));
-        await _store.ImportAsync("card.csv", Csv(Card), kind: AccountKind.CreditCard);
+        await ImportAsync();
+        _store.Enter(_store.Db.Accounts().Single(a => a.Name == "Savings").Id, "2026-03-25", -10m, "To a friend", Categories.Transfers);
+
+        Assert.Null(Timeline("2026-03-01", "2026-03-31").Lanes.Single(l => l.Outside).Cash);
+    }
+
+    [Fact]
+    public async Task Report_AccountWithoutAnExchangeRate_GivesItsBalanceInItsOwnCurrency()
+    {
+        await ImportAsync();
+        var other = _store.AddAccount("Overseas", "XAF");
+        var chequing = _store.Db.Accounts().Single(a => a.Name == "Chequing").Id;
+        _store.Transactions.Create(new("2026-03-12", 60m, "Transfer abroad", Categories.Transfers, null, null, Ends: new(chequing, other, 30000m)));
+
+        var cash = Cash("Overseas", "2026-03-01", "2026-03-31")!;
+
+        Assert.Equal(("XAF", 0m, 30000m), (cash.Currency, cash.Start, cash.End));
+    }
+
+    [Fact]
+    public async Task Report_UpToToday_EndsWithTheBalancesOfTheWindow()
+    {
+        await ImportAsync();
         var today = DateOnly.FromDateTime(DateTime.Today);
 
-        var total = MoneyHeld.Compute(_store.Db.Accounts(), _store.Db.Statements(), _store.Db.AllTransactions(), "CAD", today, (amount, _, _, _) => amount).Total;
+        var held = MoneyHeld.Compute(_store.Db.Accounts(), _store.Db.Statements(), _store.Db.AllTransactions(), "CAD", today, (amount, _, _, _) => amount);
 
-        Assert.Equal(total, _store.Summaries.Report(new(2026, 1, 1), today, Granularity.Range, "CAD", new ExchangeRates(_store.Db)).Global.Held!.End);
+        Assert.Equal(held.Accounts.OrderBy(a => a.Id).Select(a => a.Balance),
+            _store.Summaries.Report(new(2026, 1, 1), today, Granularity.Range, "CAD", new ExchangeRates(_store.Db)).Global.Timeline.Lanes.OrderBy(l => l.Account).Select(l => l.Cash!.End));
     }
 
     [Fact]

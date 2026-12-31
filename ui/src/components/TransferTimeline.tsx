@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Box, Dialog, IconButton, Typography, useTheme } from '@mui/material'
 import OpenInFull from '@mui/icons-material/OpenInFullRounded'
 import Close from '@mui/icons-material/CloseRounded'
+import WarningAmber from '@mui/icons-material/WarningAmberRounded'
 import type { TimelineEvent, TimelineLane, TransferTimeline as Timeline } from '../api'
 import { useApp } from '../AppContext'
 import { formatDate, money, moneyBeside, monthName, parts, plural, useMoney } from '../format'
@@ -20,19 +21,21 @@ import { Legend } from './FlowChart'
  * their labels: a long period is wider than the page and scrolls sideways, the names of the accounts and what they
  * gained or gave staying in sight on both sides; it can also be opened on the whole screen. The largest transfers are
  * written beside their arrow (as many as fit without covering one another or the streams), every one on hover. On the
- * right, what each account gained or gave over the period.
+ * right, what each account gained or gave over the period, then its balance at the start and at the end of it.
  */
 
-const LEFT = 196, RIGHT = 128, TOP = 46
+const LEFT = 196, TOP = 46
+/** The columns on the right: the room around them and between two of them. */
+const COL_EDGE = 12, COL_GAP = 8
 const LANE_MIN = 56, LANE_PAD = 28, BANK_HEAD = 28, BANK_PAD = 8, BANK_GAP = 16
 const CHIP_H = 52, CHIP_SHORT = 36, MAX_LABELS = 16
-/** The width of a step with transfers: room for its bands and for the labels of its largest ones. */
-const STEP_BUSY = 150
+/** The width of a step with transfers: room for its bands and for the labels of its largest ones; down to the second to fit without scrolling. */
+const STEP_BUSY = 150, STEP_TIGHT = 110
 /** The same when the drawing must fit a given width (the PDF). */
 const STEP_FIT = 70
 
-/** How the drawing is laid out: the width it has, fitted into it (no wider), drawn on the whole screen (taller). */
-interface Room { width: number; fit?: boolean; big?: boolean }
+/** How the drawing is laid out: the width it has, that of the columns on its right, fitted into it (no wider), drawn on the whole screen (taller). */
+interface Room { width: number; right: number; fit?: boolean; big?: boolean }
 
 interface Placed {
   e: TimelineEvent; i: number
@@ -45,6 +48,9 @@ interface Placed {
 /** A label: two lines beside a transfer (when, how much), three when pointed at (and between which accounts). */
 interface Chip { x: number; y: number; w: number; h: number; lines: [string, string, string]; cost: number }
 type Rect = { x: number; y: number; w: number; h: number }
+
+/** The room between two labels of the time axis. */
+const LABEL_GAP = { day: 30, week: 52, month: 36, year: 40 }
 
 const short = (m: number) => monthName(m).slice(0, 3)
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -80,7 +86,7 @@ const band = (x0: number, a0: number, a1: number, x1: number, b0: number, b1: nu
 }
 
 /** Where everything goes: the rows (banks and their streams), the streams, every transfer, the labels that fit. */
-export function layoutTimeline(t: Timeline, text: (e: TimelineEvent) => [string, string, string], space: Room = { width: 1000, fit: true }) {
+export function layoutTimeline(t: Timeline, text: (e: TimelineEvent) => [string, string, string], space: Room) {
   const n = Math.max(1, t.slots.length)
   const drawn = t.events.filter((e) => e.from !== e.to)
   // One scale for every stream and transfer: the widest moments of all streams share the room given to the drawing.
@@ -109,12 +115,15 @@ export function layoutTimeline(t: Timeline, text: (e: TimelineEvent) => [string,
   }
   const height = y - BANK_GAP + 8
 
-  // Time: steps with transfers at least STEP_MIN wide, the others share what is left; wider than the room given when
-  // they need it (unless it must fit).
+  // Time: steps with transfers at least STEP_MIN wide, the others share what is left, never nothing (room for a dozen
+  // labels among them, a few pixels for a day); wider than the room given when they need it (unless it must fit).
   const busy = new Set(drawn.map((e) => e.slot))
-  const STEP_MIN = space.fit ? STEP_FIT : STEP_BUSY
-  const W = LEFT + Math.max(space.width - LEFT - RIGHT, space.fit ? 0 : busy.size * STEP_MIN) + RIGHT
-  const X0 = LEFT, X1 = W - RIGHT
+  const has = space.width - LEFT - space.right
+  const rest = (n - busy.size) * (t.unit === 'day' ? 6 : LABEL_GAP[t.unit] * Math.min(1, 12 / n))
+  const each = (has - rest) / Math.max(1, busy.size)
+  const STEP_MIN = space.fit ? STEP_FIT : each >= STEP_TIGHT ? Math.min(STEP_BUSY, each) : STEP_BUSY
+  const W = LEFT + Math.max(has, space.fit ? 0 : busy.size * STEP_MIN + rest) + space.right
+  const X0 = LEFT, X1 = W - space.right
   const even = (X1 - X0) / n
   let quiet = even, wide = even
   if (even < STEP_MIN && busy.size > 0 && busy.size < n) {
@@ -241,7 +250,7 @@ export function layoutTimeline(t: Timeline, text: (e: TimelineEvent) => [string,
 
 /** The labels of the time axis: the steps with transfers first, then others where there is room; the weekday above the day when wide enough. */
 function ticks(t: Timeline, xs: number[], busy: Set<number>): { x: number; top: string; bottom: string }[] {
-  const gap = t.unit === 'day' ? 30 : 52
+  const gap = LABEL_GAP[t.unit]
   const centre = (i: number) => (xs[i] + xs[i + 1]) / 2
   const chosen: number[] = []
   const room = (i: number) => chosen.every((j) => Math.abs(centre(i) - centre(j)) >= gap)
@@ -300,13 +309,29 @@ function Drawing({ t, currency, fit: fitted = false, big = false }: { t: Timelin
   const stream = (lane: number) => mix(color(lane), paper, dark ? 0.55 : 0.5)
   const full = (l: TimelineLane) => (l.outside ? l.name : l.title ?? (l.bank && !l.name.includes(l.bank) ? `${l.name}, ${l.bank}` : l.name))
 
+  // The columns on the right, each as wide as its longest amount; the outside is not the person's (its totals are above the drawing).
+  const signed = (v: number) => (v > 0 ? theme.palette.money.positive : v < 0 ? theme.palette.money.negative : theme.palette.text.primary)
+  const cash = (at: 'start' | 'end') => (l: TimelineLane) => l.cash && {
+    text: money(l.cash[at], l.cash.currency),
+    color: !l.cash.known ? theme.palette.warning.main : l.cash[at] < 0 ? theme.palette.money.negative : theme.palette.text.primary,
+  }
+  const columns = [
+    { key: 'net', head: 'Net moved', cell: (l: TimelineLane) => ({ text: money(l.net, currency, { sign: true }), color: signed(l.net) }) },
+    { key: 'start', head: 'Start cash', cell: cash('start') },
+    { key: 'end', head: 'End cash', cell: cash('end') },
+  ].map((c) => {
+    const cells = t.lanes.map((l) => (l.outside ? undefined : c.cell(l)))
+    return { ...c, cells, width: Math.max(84, ...cells.map((v) => (v ? v.text.length * 7.4 + 18 : 0))) }
+  })
+  const right = columns.reduce((sum, c) => sum + c.width, 2 * COL_EDGE + (columns.length - 1) * COL_GAP)
+
   const lay = useMemo(() => layoutTimeline(t, (e) => [
     when(t, e, settings.dateFormat, true) + (e.count > 1 ? ` · ${e.count}` : ''),
     `→ ${moneyOf(e.amount, currency)}`,
     `${t.lanes[e.from].name} → ${t.lanes[e.to].name}`,
-  ], { width: fitted ? 1000 : width, fit: fitted, big }), [t, currency, settings.dateFormat, width, fitted, big, moneyOf])
+  ], { width: fitted ? 1080 : width, right, fit: fitted, big }), [t, currency, settings.dateFormat, width, right, fitted, big, moneyOf])
   const { W, X0, X1 } = lay
-  // Wider than its room: the names of the accounts on the left and what they gained or gave on the right stay in sight.
+  // Wider than its room: the names of the accounts on the left and the columns on the right stay in sight.
   const scrolls = !fitted && W > width + 1
 
   const title = (e: TimelineEvent) => `${when(t, e, settings.dateFormat)}: ${full(t.lanes[e.from])} → ${full(t.lanes[e.to])}: ${money(e.amount, currency)} (${plural(e.count, 'movement')})`
@@ -340,23 +365,25 @@ function Drawing({ t, currency, fit: fitted = false, big = false }: { t: Timelin
       ))}
     </>
   )
-  // What each account gained or gave, on the right; the outside is not the person's (its totals are above the drawing).
-  const nets = (x: number) => (
-    <>
-      <text x={x + RIGHT / 2} y={24} fontSize={11.5} fontWeight={650} fill={theme.palette.text.secondary} textAnchor="middle">Net moved</text>
-      {t.lanes.map((l, i) => {
-        if (l.outside) return null
-        const y = lay.laneY[i]
-        const net = l.net > 0 ? theme.palette.money.positive : l.net < 0 ? theme.palette.money.negative : theme.palette.text.primary
-        return (
-          <g key={'v' + l.id}>
-            <rect x={x + 12} y={y - 15} width={RIGHT - 24} height={30} rx={9} fill={color(i)} fillOpacity={dark ? 0.2 : 0.14} />
-            <text data-timeline-net x={x + RIGHT / 2} y={y + 4.5} fontSize={12.5} fontWeight={700} fill={net} textAnchor="middle" className="tnum">{money(l.net, currency, { sign: true })}</text>
-          </g>
-        )
-      })}
-    </>
-  )
+  // What each account gained or gave, then its balance at the start and at the end of the period, on the right.
+  const nets = (from: number) => {
+    let x = from + COL_EDGE
+    return columns.map((c) => {
+      const at = x
+      x += c.width + COL_GAP
+      return (
+        <g key={c.key}>
+          <text x={at + c.width / 2} y={24} fontSize={11.5} fontWeight={650} fill={theme.palette.text.secondary} textAnchor="middle">{c.head}</text>
+          {c.cells.map((v, i) => v && (
+            <g key={'v' + t.lanes[i].id}>
+              <rect x={at} y={lay.laneY[i] - 15} width={c.width} height={30} rx={9} fill={color(i)} fillOpacity={dark ? 0.2 : 0.14} />
+              <text {...{ [`data-timeline-${c.key}`]: '' }} x={at + c.width / 2} y={lay.laneY[i] + 4.5} fontSize={12.5} fontWeight={700} fill={v.color} textAnchor="middle" className="tnum">{v.text}</text>
+            </g>
+          ))}
+        </g>
+      )
+    })
+  }
   // The edge of the boxes of the banks on one side, the drawing scrolling under it.
   const clip = useId()
   const edge = (left: boolean, w: number) => (
@@ -373,7 +400,7 @@ function Drawing({ t, currency, fit: fitted = false, big = false }: { t: Timelin
     <Box ref={box} sx={{ position: 'relative', width: '100%' }}>
       <Box data-timeline-scroll sx={{ overflowX: scrolls ? 'auto' : 'hidden', overflowY: 'hidden' }}>
         <svg data-timeline-scale={lay.scale} viewBox={`0 0 ${W} ${lay.height}`} width={fitted ? undefined : W} height={fitted ? undefined : lay.height}
-          style={fitted ? { width: '100%', maxWidth: 1000, height: 'auto', display: 'block', margin: '0 auto', overflow: 'visible' } : { display: 'block', overflow: 'visible' }}>
+          style={fitted ? { width: '100%', maxWidth: 1080, height: 'auto', display: 'block', margin: '0 auto', overflow: 'visible' } : { display: 'block', overflow: 'visible' }}>
           {/* The boxes of the banks behind their streams. */}
           {lay.boxes.map((b, i) => (
             <g key={'b' + i} {...(b.name === null ? { 'data-timeline-outside': '' } : { 'data-timeline-bank': b.name })}>
@@ -424,8 +451,8 @@ function Drawing({ t, currency, fit: fitted = false, big = false }: { t: Timelin
             {edge(true, LEFT - 8)}
             {names}
           </svg>
-          <svg data-timeline-nets width={RIGHT} height={lay.height} style={{ position: 'absolute', right: 0, top: 0, pointerEvents: 'none', display: 'block' }}>
-            {edge(false, RIGHT)}
+          <svg data-timeline-nets width={right} height={lay.height} style={{ position: 'absolute', right: 0, top: 0, pointerEvents: 'none', display: 'block' }}>
+            {edge(false, right)}
             {nets(0)}
           </svg>
         </>
@@ -450,6 +477,11 @@ export function TransferTimelineChart({ timeline: t, currency, fit = false }: { 
       {t.lost != null && <Legend data-total="lost" label="Lost to exchange and fees" value={money(t.lost, currency)} />}
     </Box>
   )
+  const unknown = !fit && t.countedFromZero.length > 0 && (
+    <Typography data-timeline-unknown variant="body2" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 1.5, color: 'warning.main' }}>
+      <WarningAmber sx={{ fontSize: 18 }} />Balance not in the files, counted from 0: {t.countedFromZero.join(', ')}
+    </Typography>
+  )
   return (
     <Box data-transfer-timeline sx={{ position: 'relative', border: 1, borderColor: 'divider', borderRadius: '18px', p: 2.5, bgcolor: 'background.paper' }}>
       <Typography variant="subtitle1">Transfers over time</Typography>
@@ -457,6 +489,7 @@ export function TransferTimelineChart({ timeline: t, currency, fit = false }: { 
       {t.lanes.length === 0
         ? <Typography color="text.secondary" sx={{ py: 5, textAlign: 'center' }}>No transfers in this period</Typography>
         : <Drawing t={t} currency={currency} fit={fit} />}
+      {unknown}
       {/* After the drawing (the drawing is the first picture of the card), shown at its top right. */}
       {!fit && t.lanes.length > 0 && (
         <IconButton data-timeline-whole aria-label="Full screen" size="small" onClick={() => setWhole(true)} sx={{ position: 'absolute', top: 14, right: 14 }}><OpenInFull fontSize="small" /></IconButton>
@@ -470,6 +503,7 @@ export function TransferTimelineChart({ timeline: t, currency, fit = false }: { 
             </Box>
             {totals}
             <Drawing t={t} currency={currency} big />
+            {unknown}
           </Box>
         </Dialog>
       )}
